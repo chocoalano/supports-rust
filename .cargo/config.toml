@@ -1,0 +1,13 @@
+# Berlaku untuk build whisper.cpp/ggml. Jangan ikuti CPU mesin build (PRD 5.1):
+# minimum x86-64 adalah AVX2 + FMA + F16C + BMI2 (Intel Haswell / AMD Excavator, 2013+).
+# Setelah mengubah nilai ini: cargo clean -p whisper-rs-sys
+[env]
+GGML_NATIVE = "OFF"
+GGML_SSE42 = "ON"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_BMI2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"
+GGML_AVX512 = "OFF"
+MACOSX_DEPLOYMENT_TARGET = "15.0"

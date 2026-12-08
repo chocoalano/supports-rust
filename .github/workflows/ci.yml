@@ -1,0 +1,193 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: never
+  RETENTION_DAYS: ${{ startsWith(github.ref, 'refs/tags/') && 90 || 14 }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: lint-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: python3 -m py_compile scripts/*.py
+
+  # Satu paket model untuk seluruh target, sehingga checksum-nya sama di semua bukti.
+  models:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: models
+          key: models-${{ hashFiles('deps/assets.lock.json') }}
+      - run: python3 scripts/fetch_assets.py models
+      - run: python3 scripts/package.py models
+      - uses: actions/upload-artifact@v7
+        with:
+          name: models
+          path: dist/
+          compression-level: 0
+          retention-days: ${{ env.RETENTION_DAYS }}
+
+  build:
+    needs: models
+    strategy:
+      # Hasil keempat target tetap didapat walau satu gagal.
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { runner: macos-15, target: aarch64-apple-darwin }
+          - { runner: macos-15-intel, target: x86_64-apple-darwin }
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+      - run: rustup show && rustup target add ${{ matrix.target }}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+            vendor
+          key: build-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml', 'deps/assets.lock.json') }}
+      - uses: actions/cache@v6
+        with:
+          path: models
+          key: models-${{ hashFiles('deps/assets.lock.json') }}
+          enableCrossOsArchive: true
+      - name: Aset
+        run: |
+          python -c "import sys; print(sys.version)"
+          python scripts/fetch_assets.py runtime --target ${{ matrix.target }}
+          python scripts/fetch_assets.py models
+
+      - name: Build
+        id: build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Unit, kontrak, dan CLI
+        id: test
+        run: cargo test --release --locked --target ${{ matrix.target }}
+      - name: Inferensi nyata (VAD + Whisper)
+        id: native
+        run: cargo test --release --locked --target ${{ matrix.target }} --test native -- --ignored --test-threads=1
+      - name: Paket
+        id: package
+        run: python scripts/package.py service --target ${{ matrix.target }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: models
+          path: models-package
+      - name: Smoke dari arsip, jaringan keluar diblokir
+        id: smoke
+        run: |
+          archive=$(ls dist/esas-supports-rust-*-${{ matrix.target }}.{tar.gz,zip} 2>/dev/null | head -1)
+          models=$(ls models-package/esas-supports-rust-models-*.tar.gz)
+          report="dist/smoke-${{ matrix.target }}.json"
+          if [ "$RUNNER_OS" = Linux ]; then
+            me=$(id -un)
+            sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $me env PATH=\"$PATH\" python3 scripts/smoke.py --archive '$archive' --models '$models' --offline --report '$report'"
+          else
+            python scripts/smoke.py --archive "$archive" --models "$models" --offline --report "$report"
+          fi
+
+      - name: Ringkasan
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.target }} (${{ matrix.runner }})"
+            echo "Commit \`$GITHUB_SHA\` - [log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            echo
+            echo "| Build | Test | Inferensi | Paket | Smoke |"
+            echo "|---|---|---|---|---|"
+            echo "| ${{ steps.build.outcome }} | ${{ steps.test.outcome }} | ${{ steps.native.outcome }} | ${{ steps.package.outcome }} | ${{ steps.smoke.outcome }} |"
+            echo
+            cat dist/SHA256SUMS 2>/dev/null | sed 's/^/    /' || true
+            echo "Durasi job: $(( ($(date +%s) - STARTED) / 60 )) menit (menit runner mengikuti tarif akun)."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.json
+            dist/SHA256SUMS
+          if-no-files-found: ignore
+          retention-days: ${{ env.RETENTION_DAYS }}
+
+  # Arsip Linux yang sama diuji ulang di Ubuntu 24.04 (PRD bagian 5).
+  linux-24:
+    needs: [models, build]
+    if: ${{ !cancelled() && needs.models.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: x86_64-unknown-linux-gnu
+          path: service
+      - uses: actions/download-artifact@v8
+        with:
+          name: models
+          path: models-package
+      - run: |
+          archive=$(ls service/esas-supports-rust-*-x86_64-unknown-linux-gnu.tar.gz)
+          models=$(ls models-package/esas-supports-rust-models-*.tar.gz)
+          me=$(id -un)
+          # Ubuntu 24.04 membatasi namespace tanpa privilese; `sudo unshare` tetap bisa.
+          sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $me python3 scripts/smoke.py --archive '$archive' --models '$models' --offline"
+
+  # Satu bundel kandidat rilis: empat arsip, model, SHA256SUMS gabungan, manifest, SBOM.
+  release-candidate:
+    needs: [lint, models, build, linux-24]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: parts
+      - run: |
+          mkdir candidate
+          cat parts/*/SHA256SUMS | sort -k2 > candidate/SHA256SUMS
+          cp parts/*/esas-supports-rust-* parts/*/smoke-*.json candidate/
+          cd candidate && sha256sum -c SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 5
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-candidate-${{ github.ref_name }}
+          path: candidate/
+          compression-level: 0
+          retention-days: 90

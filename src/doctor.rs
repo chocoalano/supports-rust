@@ -1,0 +1,210 @@
+//! `doctor`: target, lokasi aset, versi runtime dan model, dan apakah semuanya cocok.
+//! Setiap pemeriksaan dijalankan sendiri supaya satu kegagalan tidak menutupi yang lain.
+
+use std::path::Path;
+
+use serde::Serialize;
+
+use crate::config::Settings;
+use crate::manifest::{self, ModelEntry};
+use crate::whisper::WhisperEngine;
+use crate::{cpu, vad};
+
+#[derive(Debug, Serialize)]
+pub struct Check {
+    pub ok: bool,
+    pub reason: Option<String>,
+    pub detail: Option<String>,
+}
+
+impl Check {
+    fn passed() -> Self {
+        Self {
+            ok: true,
+            reason: None,
+            detail: None,
+        }
+    }
+
+    fn failed(reason: &str, detail: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            reason: Some(reason.into()),
+            detail: Some(detail.into()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Models {
+    #[serde(flatten)]
+    pub check: Check,
+    pub dir: String,
+    pub items: Vec<ModelEntry>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Runtime {
+    #[serde(flatten)]
+    pub check: Check,
+    pub library: String,
+    pub build_info: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Report {
+    pub ok: bool,
+    pub version: &'static str,
+    pub commit: &'static str,
+    pub target: &'static str,
+    pub base_dir: String,
+    pub config_file: Option<String>,
+    pub listen: String,
+    pub api_keys: usize,
+    pub whisper_cpp: &'static str,
+    pub cpu_required: &'static str,
+    pub cpu: Check,
+    pub temp_dir: Check,
+    pub models: Models,
+    pub runtime: Runtime,
+    /// Memuat VAD dan Whisper sungguhan; hanya bila tiga di atas lulus.
+    pub engine: Check,
+    pub warnings: Vec<String>,
+}
+
+pub fn run(settings: &Settings, base: &Path, config_file: Option<&Path>) -> Report {
+    let missing = cpu::missing_features();
+    let cpu = if missing.is_empty() {
+        Check::passed()
+    } else {
+        Check::failed(
+            "cpu_not_supported",
+            format!("CPU lacks: {}", missing.join(", ")),
+        )
+    };
+    let temp_dir = match tempfile::tempfile_in(&settings.temp_dir) {
+        Ok(_) => Check::passed(),
+        Err(e) => Check::failed(
+            "temp_dir_not_writable",
+            format!("{}: {e}", settings.temp_dir.display()),
+        ),
+    };
+
+    let verified = manifest::verify(&settings.model_dir);
+    let models = Models {
+        check: match &verified {
+            Ok(_) => Check::passed(),
+            Err(e) => Check::failed(e.problem.reason(), e.detail.clone()),
+        },
+        dir: settings.model_dir.display().to_string(),
+        items: verified
+            .as_ref()
+            .map(|v| vec![v.whisper.clone(), v.vad.clone()])
+            .unwrap_or_default(),
+    };
+
+    let loaded = vad::load_runtime(&settings.ort_library);
+    let runtime = Runtime {
+        check: match &loaded {
+            Ok(_) => Check::passed(),
+            Err(e) => Check::failed("engine_not_installed", e.clone()),
+        },
+        library: settings.ort_library.display().to_string(),
+        build_info: loaded.is_ok().then(|| ort::info().to_string()),
+    };
+
+    let engine = match (cpu.ok, verified, loaded) {
+        (true, Ok(models), Ok(environment)) => {
+            match WhisperEngine::open(settings, &models, environment) {
+                Ok(_) => Check::passed(),
+                Err(e) => Check::failed(e.reason, e.detail),
+            }
+        }
+        _ => Check::failed("not_checked", "perbaiki pemeriksaan di atas dahulu"),
+    };
+
+    let mut warnings = Vec::new();
+    if settings.api_keys.is_empty() && !settings.debug {
+        warnings.push("FSA_API_KEYS kosong: semua permintaan transkripsi akan dijawab 503".into());
+    }
+    if settings.debug {
+        warnings.push("FSA_DEBUG aktif".into());
+    }
+    if !settings.listen_addr.ip().is_loopback() {
+        warnings.push("mendengarkan di luar loopback: pastikan TLS dan kontrol akses".into());
+    }
+
+    Report {
+        ok: cpu.ok && temp_dir.ok && models.check.ok && runtime.check.ok && engine.ok,
+        version: env!("CARGO_PKG_VERSION"),
+        commit: env!("BUILD_COMMIT"),
+        target: env!("BUILD_TARGET"),
+        base_dir: base.display().to_string(),
+        config_file: config_file.map(|p| p.display().to_string()),
+        listen: settings.listen_addr.to_string(),
+        api_keys: settings.api_keys.len(),
+        whisper_cpp: whisper_rs::get_whisper_version(),
+        cpu_required: cpu::required_features(),
+        cpu,
+        temp_dir,
+        models,
+        runtime,
+        engine,
+        warnings,
+    }
+}
+
+impl std::fmt::Display for Report {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let line =
+            |f: &mut std::fmt::Formatter<'_>, name: &str, c: &Check| match (&c.reason, &c.detail) {
+                _ if c.ok => writeln!(f, "[ OK  ] {name}"),
+                (Some(reason), Some(detail)) => writeln!(f, "[GAGAL] {name}: {reason} - {detail}"),
+                _ => writeln!(f, "[GAGAL] {name}"),
+            };
+        writeln!(
+            f,
+            "esas-supports {} (commit {}, {})",
+            self.version, self.commit, self.target
+        )?;
+        writeln!(f, "folder paket : {}", self.base_dir)?;
+        writeln!(
+            f,
+            "konfigurasi  : {}",
+            self.config_file.as_deref().unwrap_or("(environment saja)")
+        )?;
+        writeln!(
+            f,
+            "alamat       : {} ({} API key)",
+            self.listen, self.api_keys
+        )?;
+        writeln!(f, "whisper.cpp  : {}", self.whisper_cpp)?;
+        line(f, &format!("CPU ({})", self.cpu_required), &self.cpu)?;
+        line(f, "folder sementara", &self.temp_dir)?;
+        line(
+            f,
+            &format!("model di {}", self.models.dir),
+            &self.models.check,
+        )?;
+        for m in &self.models.items {
+            writeln!(
+                f,
+                "        {} {} ({}, {}) sha256 {}",
+                m.name, m.version, m.format, m.file, m.sha256
+            )?;
+        }
+        line(
+            f,
+            &format!("ONNX Runtime di {}", self.runtime.library),
+            &self.runtime.check,
+        )?;
+        if let Some(info) = &self.runtime.build_info {
+            writeln!(f, "        {info}")?;
+        }
+        line(f, "mesin transkripsi", &self.engine)?;
+        for warning in &self.warnings {
+            writeln!(f, "[PERHATIAN] {warning}")?;
+        }
+        writeln!(f, "{}", if self.ok { "SIAP" } else { "TIDAK SIAP" })
+    }
+}

@@ -1,0 +1,62 @@
+{
+  "onnxruntime": {
+    "version": "1.23.2",
+    "license": "MIT",
+    "targets": {
+      "aarch64-apple-darwin": {
+        "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-osx-arm64-1.23.2.tgz",
+        "sha256": "b4d513ab2b26f088c66891dbbc1408166708773d7cc4163de7bdca0e9bbb7856",
+        "size": 9999931,
+        "library": "onnxruntime-osx-arm64-1.23.2/lib/libonnxruntime.1.23.2.dylib",
+        "install_as": "lib/libonnxruntime.dylib"
+      },
+      "x86_64-apple-darwin": {
+        "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-osx-x86_64-1.23.2.tgz",
+        "sha256": "d10359e16347b57d9959f7e80a225a5b4a66ed7d7e007274a15cae86836485a6",
+        "size": 11676322,
+        "library": "onnxruntime-osx-x86_64-1.23.2/lib/libonnxruntime.1.23.2.dylib",
+        "install_as": "lib/libonnxruntime.dylib"
+      },
+      "x86_64-unknown-linux-gnu": {
+        "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-linux-x64-1.23.2.tgz",
+        "sha256": "1fa4dcaef22f6f7d5cd81b28c2800414350c10116f5fdd46a2160082551c5f9b",
+        "size": 8309231,
+        "library": "onnxruntime-linux-x64-1.23.2/lib/libonnxruntime.so.1.23.2",
+        "install_as": "lib/libonnxruntime.so"
+      },
+      "x86_64-pc-windows-msvc": {
+        "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-win-x64-1.23.2.zip",
+        "sha256": "0b38df9af21834e41e73d602d90db5cb06dbd1ca618948b8f1d66d607ac9f3cd",
+        "size": 78127794,
+        "library": "onnxruntime-win-x64-1.23.2/lib/onnxruntime.dll",
+        "install_as": "onnxruntime.dll"
+      }
+    }
+  },
+  "models": {
+    "release": [
+      {
+        "role": "whisper",
+        "name": "whisper-small-multilingual",
+        "version": "5359861c739e955e79d9a303bcbc70fb988958b1",
+        "format": "ggml",
+        "file": "ggml-small.bin",
+        "size": 487601967,
+        "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+        "source": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin",
+        "license": "MIT"
+      },
+      {
+        "role": "vad",
+        "name": "silero-vad",
+        "version": "v6.2.1",
+        "format": "onnx",
+        "file": "silero_vad.onnx",
+        "size": 2327524,
+        "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
+        "source": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.1/src/silero_vad/data/silero_vad.onnx",
+        "license": "MIT"
+      }
+    ]
+  }
+}
