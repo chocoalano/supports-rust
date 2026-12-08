@@ -98,6 +98,12 @@ def check(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+def annotate(message: str) -> None:
+    """Anotasi GitHub Actions: sebab kegagalan terbaca tanpa membuka log."""
+    escaped = message[-3500:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+    print(f"::error title=Smoke gagal::{escaped}", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--archive", type=Path, required=True)
@@ -186,8 +192,10 @@ def main() -> None:
         report["result"] = "gagal"
         report["error"] = str(e)
         log_file = work / "serve.log"
-        if log_file.is_file():
-            print(log_file.read_text(encoding="utf-8", errors="replace")[-4000:], file=sys.stderr)
+        tail = log_file.read_text(encoding="utf-8", errors="replace")[-4000:] if log_file.is_file() else ""
+        print(tail, file=sys.stderr)
+        if os.environ.get("GITHUB_ACTIONS"):
+            annotate(f"{type(e).__name__}: {e}\nlangkah selesai: {list(report['steps'])}\n{tail[-1500:]}")
         raise
     finally:
         if server and server.poll() is None:
