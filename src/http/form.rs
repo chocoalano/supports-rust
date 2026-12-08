@@ -186,6 +186,12 @@ impl Form {
         Ok(form)
     }
 
+    /// Audio, field teks, dan apakah ada berkas lain; untuk form percakapan.
+    pub fn into_input(self) -> (Option<Upload>, Map<String, Value>, bool) {
+        let extra = !self.files.is_empty() || self.audio_text.is_some();
+        (self.audio, self.texts, extra)
+    }
+
     /// Kesalahan dikumpulkan berurutan: audio, language, include_segments, lalu field asing.
     pub fn validate(mut self) -> Result<Fields, Rejection> {
         let mut errors = Vec::new();

@@ -3,6 +3,9 @@
 
   package.py service [--target TRIPLE] [--out dist]   (setelah cargo build --release --locked --target)
   package.py models  [--models models]  [--out dist]
+  package.py installer [--target TRIPLE] [--vc-redist vc_redist.x64.exe]
+      Windows: setup.exe (Inno Setup), macOS: .dmg, Linux: .deb. Berisi layanan,
+      jendela kontrol, runtime, dan model; butuh build `-p esas-supports-rust -p esas-panel`.
 """
 
 import argparse
@@ -10,6 +13,7 @@ import datetime
 import hashlib
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -29,9 +33,19 @@ ALLOWED = {
     "windows": [
         r"^(kernel32|advapi32|ntdll|ws2_32|bcrypt|bcryptprimitives|userenv|ole32|oleaut32|shell32|user32|dbghelp|setupapi|dxgi|d3d12)\.dll$",
         r"^api-ms-win-.*\.dll$",
+        # Dipakai jendela kontrol; bagian dari Windows.
+        r"^(gdi32|dwmapi|uxtheme|imm32|opengl32|comctl32|comdlg32|shlwapi|propsys|oleacc|uiautomationcore|combase|winmm|d3dcompiler_47)\.dll$",
         # Microsoft Visual C++ Redistributable 2015-2022 x64 (diperiksa oleh periksa-prasyarat.ps1)
         r"^(vcruntime140|vcruntime140_1|msvcp140|msvcp140_1)\.dll$",
     ],
+}
+
+# Tambahan khusus llama-server: pustaka sistem yang dimintanya di tiap OS.
+# libssl/libgomp di Linux dinyatakan sebagai Depends pada paket .deb.
+LLAMA_ALLOWED = {
+    "apple": [],
+    "linux": [r"^lib(ssl|crypto)\.so\.3$", r"^libgomp\.so\.1$"],
+    "windows": [r"^(crypt32|psapi)\.dll$"],
 }
 
 
@@ -92,11 +106,12 @@ def dependencies(binary: Path, target: str) -> list[str]:
     return [line.strip().lower() for line in out.splitlines() if line.strip().lower().endswith(".dll") and line.startswith("    ")]
 
 
-def check_binary(binary: Path, target: str) -> dict:
+def check_binary(binary: Path, target: str, allowed: list[str] | None = None) -> dict:
     """Gagal bila ada dependensi di luar OS dasar, atau arsitektur tidak cocok."""
     report: dict = {}
     deps = dependencies(binary, target)
-    unexpected = [d for d in deps if not any(re.search(p, d) for p in ALLOWED[family(target)])]
+    patterns = ALLOWED[family(target)] + (allowed or [])
+    unexpected = [d for d in deps if not any(re.search(p, d) for p in patterns)]
     if unexpected:
         sys.exit(f"{binary.name} bergantung pada pustaka yang tidak dipaketkan: {unexpected}")
     report["dependencies"] = deps
@@ -117,11 +132,31 @@ def check_binary(binary: Path, target: str) -> dict:
     return report
 
 
-def cargo_packages(target: str) -> list[dict]:
+def llama_files(target: str) -> list[Path]:
+    """llama-server dan pustakanya, tanpa berkas lisensi."""
+    folder = ROOT / "vendor" / "llama" / target
+    server = folder / ("llama-server.exe" if family(target) == "windows" else "llama-server")
+    if not server.is_file():
+        sys.exit(f"belum ada: {server} (jalankan fetch_assets.py runtime)")
+    return [p for p in sorted(folder.iterdir()) if not p.name.startswith("LICENSE")]
+
+
+def check_llama(folder: Path, target: str) -> dict:
+    """Setiap pustaka yang diminta harus ada di OS atau ikut di folder yang sama."""
+    names = [p.name for p in sorted(folder.iterdir())]
+    local = "|".join(re.escape(n.lower() if family(target) == "windows" else n) for n in names)
+    # macOS menunjuk pustaka sefolder lewat @rpath.
+    prefix = "@rpath/" if family(target) == "apple" else ""
+    allowed = LLAMA_ALLOWED[family(target)] + [f"^{prefix}({local})$"]
+    return {f"llama/{n}": check_binary(folder / n, target, allowed) for n in names}
+
+
+def cargo_packages(target: str, programs: tuple[str, ...] = (NAME,)) -> list[dict]:
     """Crate yang masuk ke binary atau build-nya untuk target ini (tanpa dev-dependencies)."""
     meta = json.loads(run("cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target, "--manifest-path", str(ROOT / "Cargo.toml")))
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    seen, queue = set(), [meta["resolve"]["root"]]
+    roots = {p["id"] for p in meta["packages"] if p["name"] in programs and p["source"] is None}
+    seen, queue = set(), list(roots)
     while queue:
         current = queue.pop()
         if current in seen:
@@ -130,7 +165,7 @@ def cargo_packages(target: str) -> list[dict]:
         for dep in nodes[current]["deps"]:
             if any(kind["kind"] != "dev" for kind in dep["dep_kinds"]):
                 queue.append(dep["pkg"])
-    packages = [p for p in meta["packages"] if p["id"] in seen and p["id"] != meta["resolve"]["root"]]
+    packages = [p for p in meta["packages"] if p["id"] in seen and p["id"] not in roots]
     return sorted(packages, key=lambda p: (p["name"], p["version"]))
 
 
@@ -148,6 +183,15 @@ def write_licenses(stage: Path, runtime_dir: Path, packages: list[dict]) -> None
     shutil.copy(source / "LICENSE", licenses / "whisper.cpp-LICENSE")
     for item in sorted((runtime_dir / "licenses").glob("*")):
         shutil.copy(item, licenses / item.name)
+    # Arsip Windows llama.cpp tidak membawa lisensinya, jadi salinannya ada di repo.
+    shutil.copy(ROOT / "packaging" / "llama.cpp-LICENSE", licenses / "llama.cpp-LICENSE")
+    for item in sorted((ROOT / "vendor" / "llama" / runtime_dir.name).glob("LICENSE-*")):
+        shutil.copy(item, licenses / item.name)
+    # LAME (pembuat MP3) ada di dalam crate-nya, di subfolder yang tidak dipindai di bawah.
+    for package in packages:
+        if package["name"] == "mp3lame-sys":
+            for item in Path(package["manifest_path"]).parent.glob("lame-*/COPYING"):
+                shutil.copy(item, licenses / "LAME-COPYING")
     notices = []
     for package in packages:
         folder = Path(package["manifest_path"]).parent
@@ -156,6 +200,21 @@ def write_licenses(stage: Path, runtime_dir: Path, packages: list[dict]) -> None
             if item.is_file() and item.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE")):
                 notices.append(item.read_text(encoding="utf-8", errors="replace"))
     (licenses / "rust-crates.txt").write_text("\n".join(notices), encoding="utf-8")
+
+
+def native_components(target: str, packages: list[dict]) -> list[dict]:
+    """Pustaka dan program non-Rust yang ikut dikirim."""
+    library = ROOT / "vendor" / "onnxruntime" / target / LOCK["onnxruntime"]["targets"][target]["install_as"]
+    server = next(p for p in llama_files(target) if p.stem == "llama-server")
+    _, whisper_version = whisper_source(packages)
+    crate = {p["name"]: p["version"] for p in packages}
+    mit = [{"license": {"id": "MIT"}}]
+    return [
+        {"type": "library", "name": "onnxruntime", "version": LOCK["onnxruntime"]["version"], "licenses": mit, "hashes": [{"alg": "SHA-256", "content": sha256(library)}]},
+        {"type": "library", "name": "whisper.cpp", "version": whisper_version, "licenses": mit, "description": f"ditautkan statis lewat whisper-rs-sys {crate['whisper-rs-sys']} (termasuk ggml)"},
+        {"type": "application", "name": "llama.cpp", "version": LOCK["llama_cpp"]["version"], "licenses": mit, "hashes": [{"alg": "SHA-256", "content": sha256(server)}], "description": "llama-server, dijalankan sebagai proses terpisah untuk jawaban chatbot"},
+        {"type": "library", "name": "lame", "version": "4.0", "licenses": [{"license": {"id": "LGPL-2.0-or-later"}}], "description": f"pembuat MP3, ditautkan statis lewat mp3lame-sys {crate['mp3lame-sys']}"},
+    ]
 
 
 def sbom(packages: list[dict], native: list[dict]) -> dict:
@@ -192,7 +251,19 @@ def archive(stage: Path, out: Path, target: str) -> Path:
     return result
 
 
+# GitHub Release menolak berkas sebesar ini atau lebih.
+MAX_RELEASE_FILE = 2 * 1024**3
+
+
+def check_size(path: Path) -> None:
+    size = path.stat().st_size
+    if size >= MAX_RELEASE_FILE:
+        sys.exit(f"{path.name} berukuran {size / 1024**3:.2f} GiB, di atas batas 2 GiB GitHub Release; "
+                 "pisahkan modelnya dari installer")
+
+
 def record_sum(path: Path) -> None:
+    check_size(path)
     sums = path.parent / "SHA256SUMS"
     lines = sums.read_text(encoding="utf-8").splitlines() if sums.is_file() else []
     lines = [line for line in lines if not line.endswith(f"  {path.name}")]
@@ -216,6 +287,9 @@ def service(target: str, out: Path) -> None:
     shutil.copy2(binary, stage / binary.name)
     (stage / entry["install_as"]).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(library, stage / entry["install_as"])
+    (stage / "llama").mkdir()
+    for item in llama_files(target):
+        shutil.copy2(item, stage / "llama" / item.name)
     shutil.copy(ROOT / "packaging" / "esas.env.example", stage / "esas.env.example")
     shutil.copy(ROOT / "packaging" / "BACA-DULU.md", stage / "BACA-DULU.md")
     if family(target) == "windows":
@@ -226,14 +300,11 @@ def service(target: str, out: Path) -> None:
     checks = {
         binary.name: check_binary(stage / binary.name, target),
         entry["install_as"]: check_binary(stage / entry["install_as"], target),
+        **check_llama(stage / "llama", target),
     }
     write_licenses(stage, runtime_dir, packages)
     crate = {p["name"]: p["version"] for p in packages}
-    native = [
-        {"type": "library", "name": "onnxruntime", "version": LOCK["onnxruntime"]["version"], "licenses": [{"license": {"id": "MIT"}}], "hashes": [{"alg": "SHA-256", "content": sha256(library)}]},
-        {"type": "library", "name": "whisper.cpp", "version": whisper_version, "licenses": [{"license": {"id": "MIT"}}], "description": f"ditautkan statis lewat whisper-rs-sys {crate['whisper-rs-sys']} (termasuk ggml)"},
-    ]
-    (stage / "sbom.cdx.json").write_text(json.dumps(sbom(packages, native), indent=2) + "\n", encoding="utf-8")
+    (stage / "sbom.cdx.json").write_text(json.dumps(sbom(packages, native_components(target, packages)), indent=2) + "\n", encoding="utf-8")
 
     manifest = {
         "service": NAME,
@@ -252,6 +323,8 @@ def service(target: str, out: Path) -> None:
             "ort": crate["ort"],
             "whisper_rs": crate["whisper-rs"],
             "whisper_cpp": whisper_version,
+            "fastembed": crate["fastembed"],
+            "llama_cpp": LOCK["llama_cpp"]["version"],
         },
         "files": {p.relative_to(stage).as_posix(): sha256(p) for p in sorted(stage.rglob("*")) if p.is_file()},
         "native_checks": checks,
@@ -281,9 +354,129 @@ def models(source: Path, out: Path) -> None:
     print(result)
 
 
+def installer_payload(folder: Path, panel_folder: Path, target: str, source_models: Path) -> None:
+    """Isi folder program: layanan, runtime, llama-server, model, lisensi; jendela kontrol di `panel_folder`."""
+    exe = ".exe" if family(target) == "windows" else ""
+    release = ROOT / "target" / target / "release"
+    entry = LOCK["onnxruntime"]["targets"][target]
+    runtime_dir = ROOT / "vendor" / "onnxruntime" / target
+    copies = [
+        (release / f"esas-supports{exe}", folder / f"esas-supports{exe}"),
+        (release / f"esas-panel{exe}", panel_folder / f"esas-panel{exe}"),
+        (runtime_dir / entry["install_as"], folder / entry["install_as"]),
+    ]
+    models_manifest = json.loads((source_models / "manifest.json").read_text(encoding="utf-8"))
+    for model in models_manifest["models"]:
+        if sha256(source_models / model["file"]) != model["sha256"]:
+            sys.exit(f"checksum model tidak cocok: {model['file']}")
+    for name in ["manifest.json", *(m["file"] for m in models_manifest["models"])]:
+        copies.append((source_models / name, folder / "models" / name))
+    copies.append((ROOT / "packaging" / "MODEL-LICENSES.md", folder / "models" / "MODEL-LICENSES.md"))
+    copies.extend((item, folder / "llama" / item.name) for item in llama_files(target))
+    for source, destination in copies:
+        if not source.is_file():
+            sys.exit(f"belum ada: {source}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+    for _, destination in copies[:3]:
+        check_binary(destination, target)
+    check_llama(folder / "llama", target)
+    packages = cargo_packages(target, (NAME, "esas-panel"))
+    write_licenses(folder, runtime_dir, packages)
+    (folder / "sbom.cdx.json").write_text(json.dumps(sbom(packages, native_components(target, packages)), indent=2) + "\n", encoding="utf-8")
+
+
+def windows_installer(stage: Path, out: Path, target: str, source_models: Path, vc_redist: Path | None) -> Path:
+    if not vc_redist or not vc_redist.is_file():
+        sys.exit("--vc-redist wajib diisi di Windows (Microsoft Visual C++ Redistributable x64)")
+    installed = stage / "app"
+    installer_payload(installed, installed, target, source_models)
+    program_files = Path(os.environ.get("ProgramFiles(x86)", ""))
+    compiler = shutil.which("iscc") or str(program_files / "Inno Setup 6" / "ISCC.exe")
+    name = f"esas-supports-{version()}-windows-x64-setup"
+    subprocess.run(
+        [compiler, "/Qp", f"/DVersion={version()}", f"/DStage={installed.resolve()}", f"/DVcRedist={vc_redist.resolve()}",
+         f"/DOutDir={out.resolve()}", f"/DOutName={name}", str(ROOT / "packaging" / "windows" / "esas.iss")],
+        check=True,
+    )
+    return out / f"{name}.exe"
+
+
+def mac_installer(stage: Path, out: Path, target: str, source_models: Path) -> Path:
+    app = stage / "dmg" / "ESAS Supports.app"
+    contents = app / "Contents"
+    service_dir = contents / "Resources" / "service"
+    installer_payload(service_dir, contents / "MacOS", target, source_models)
+    info = {
+        "CFBundleName": "ESAS Supports",
+        "CFBundleIdentifier": "com.esas.supports.panel",
+        "CFBundleExecutable": "esas-panel",
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": version(),
+        "CFBundleVersion": version(),
+        "LSMinimumSystemVersion": "15.0",
+        "NSHighResolutionCapable": True,
+    }
+    with (contents / "Info.plist").open("wb") as f:
+        plistlib.dump(info, f)
+    # Tanda tangan ad-hoc (bukan Developer ID): wajib agar binary arm64 mau dijalankan.
+    entry = LOCK["onnxruntime"]["targets"][target]
+    llama = sorted((service_dir / "llama").iterdir())
+    for item in (service_dir / entry["install_as"], *llama, service_dir / "esas-supports", app):
+        subprocess.run(["codesign", "--force", "--sign", "-", str(item)], check=True)
+    (stage / "dmg" / "Applications").symlink_to("/Applications")
+    arch = "arm64" if target.startswith("aarch64") else "intel"
+    result = out / f"esas-supports-{version()}-macos-{arch}.dmg"
+    subprocess.run(
+        ["hdiutil", "create", "-quiet", "-ov", "-volname", "ESAS Supports", "-srcfolder", str(stage / "dmg"),
+         "-format", "UDZO", "-imagekey", "zlib-level=1", str(result)],
+        check=True,
+    )
+    return result
+
+
+def linux_installer(stage: Path, out: Path, target: str, source_models: Path) -> Path:
+    root = stage / "root"
+    installed = root / "opt" / "esas-supports"
+    installer_payload(installed, installed, target, source_models)
+    (root / "usr" / "bin").mkdir(parents=True)
+    (root / "usr" / "bin" / "esas-panel").symlink_to("/opt/esas-supports/esas-panel")
+    desktop = root / "usr" / "share" / "applications" / "esas-supports.desktop"
+    desktop.parent.mkdir(parents=True)
+    shutil.copy(ROOT / "packaging" / "linux" / "esas-supports.desktop", desktop)
+    size = sum(p.stat().st_size for p in root.rglob("*") if p.is_file() and not p.is_symlink()) // 1024
+    control = (ROOT / "packaging" / "linux" / "control").read_text(encoding="utf-8")
+    (root / "DEBIAN").mkdir()
+    (root / "DEBIAN" / "control").write_text(control.replace("@VERSION@", version()).replace("@SIZE@", str(size)), encoding="utf-8")
+    for item in [root, *root.rglob("*")]:
+        if not item.is_symlink():
+            executable = item.is_dir() or item.name in ("esas-panel", "esas-supports", "llama-server")
+            item.chmod(0o755 if executable else 0o644)
+    result = out / f"esas-supports_{version()}_amd64.deb"
+    subprocess.run(["dpkg-deb", "--root-owner-group", "-Zgzip", "-z1", "--build", str(root), str(result)], check=True)
+    return result
+
+
+def installer(target: str, out: Path, source_models: Path, vc_redist: Path | None) -> None:
+    stage = out / "staging" / f"installer-{target}"
+    shutil.rmtree(stage, ignore_errors=True)
+    stage.mkdir(parents=True)
+    kind = family(target)
+    if kind == "windows":
+        result = windows_installer(stage, out, target, source_models, vc_redist)
+    elif kind == "apple":
+        result = mac_installer(stage, out, target, source_models)
+    else:
+        result = linux_installer(stage, out, target, source_models)
+    record_sum(result)
+    shutil.rmtree(stage, ignore_errors=True)
+    print(result)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["service", "models"])
+    parser.add_argument("what", choices=["service", "models", "installer"])
+    parser.add_argument("--vc-redist", type=Path)
     parser.add_argument("--target")
     parser.add_argument("--models", type=Path, default=ROOT / "models")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
@@ -293,8 +486,18 @@ def main() -> None:
         models(args.models, args.out)
     else:
         host = next(line.split()[1] for line in run("rustc", "-vV").splitlines() if line.startswith("host:"))
-        service(args.target or host, args.out)
+        if args.what == "installer":
+            installer(args.target or host, args.out, args.models, args.vc_redist)
+        else:
+            service(args.target or host, args.out)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException as e:
+        # Di GitHub Actions, sebabnya juga terbaca tanpa membuka log.
+        if os.environ.get("GITHUB_ACTIONS") and str(e) not in ("", "0"):
+            message = f"{type(e).__name__}: {e}"[-3500:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+            print(f"::error title=Paket gagal::{message}", flush=True)
+        raise

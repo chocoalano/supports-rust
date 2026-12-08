@@ -9,9 +9,16 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use esas_supports_rust::audio::{SAMPLE_RATE, read_wav};
+use esas_supports_rust::config::DEFAULT_THRESHOLD;
 use esas_supports_rust::config::Settings;
 use esas_supports_rust::engine::{Engine, EngineError, Recognition};
+use esas_supports_rust::rag::assistant::{Assistant, Plan};
+use esas_supports_rust::rag::embed::E5;
+use esas_supports_rust::rag::store::{Category, Store};
+use esas_supports_rust::tts::engine::Supertonic;
+use esas_supports_rust::tts::{Pcm, Synthesizer};
 use esas_supports_rust::whisper::WhisperEngine;
+use esas_supports_rust::{manifest, vad};
 
 const ID_WORDS: &str =
     "walau ada tiga orang di dalam rumah yang ditabrak mobil tak satu pun yang cedera";
@@ -315,4 +322,135 @@ fn a_disconnected_client_frees_the_only_slot() {
         !log.lock().unwrap().to_lowercase().contains("rumah"),
         "log memuat transkrip"
     );
+}
+
+#[test]
+#[ignore = "butuh model rilis"]
+fn the_real_embedding_finds_the_right_article_and_rejects_other_topics() {
+    let runtime = vad::load_runtime(&runtime_library()).unwrap();
+    let models = manifest::verify_chat(&root().join("models")).unwrap();
+    let embedder = E5::load(runtime, &models).unwrap();
+    let kb = tempfile::tempdir().unwrap();
+    let assistant = Assistant::new(
+        Store::open(kb.path()).unwrap(),
+        Arc::new(embedder),
+        DEFAULT_THRESHOLD,
+        "tidak ada".into(),
+    );
+    for (source, text) in [
+        (
+            "kirim.md",
+            "Pesanan yang dibayar sebelum pukul 14.00 dikirim di hari yang sama. Estimasi \
+             pengiriman ke Jabodetabek 1 sampai 2 hari kerja, ke luar Jawa termasuk Bali 4 \
+             sampai 7 hari kerja. Gratis ongkir untuk pembelian di atas Rp500.000.",
+        ),
+        (
+            "garansi.md",
+            "Seluruh perangkat elektronik bergaransi resmi 12 bulan sejak tanggal pembelian. \
+             Garansi mencakup kerusakan pabrik, tidak mencakup kerusakan akibat jatuh atau \
+             terkena air. Untuk klaim, hubungi CS dengan menyertakan nota.",
+        ),
+        (
+            "toko.md",
+            "Toko kami berada di Jalan Merdeka Nomor 10, Bandung. Buka Senin sampai Sabtu \
+             pukul 09.00 sampai 20.00, libur pada hari Minggu.",
+        ),
+    ] {
+        let title = source.trim_end_matches(".md");
+        assistant
+            .ingest(title, source, text, Category::Cs, 0)
+            .unwrap();
+    }
+    for (question, source) in [
+        ("Berapa lama pengiriman ke Bali?", "kirim.md"),
+        ("garansinya berapa lama?", "garansi.md"),
+        ("toko buka jam berapa?", "toko.md"),
+    ] {
+        match assistant.plan(Category::Cs, question, &[]).unwrap() {
+            Plan::Answer { sources, .. } => assert_eq!(sources[0].source, source, "{question}"),
+            other => panic!("{question}: {other:?}"),
+        }
+    }
+    for question in [
+        "Siapa presiden Prancis?",
+        "apa itu fotosintesis?",
+        "resep nasi goreng yang enak dong",
+    ] {
+        let plan = assistant.plan(Category::Cs, question, &[]).unwrap();
+        assert!(
+            matches!(plan, Plan::NotFound { .. }),
+            "{question}: {plan:?}"
+        );
+    }
+}
+
+/// WAV 16-bit mono, agar suara buatan bisa dibaca seperti unggahan biasa.
+fn write_wav(path: &Path, pcm: &Pcm) {
+    let data: Vec<u8> = pcm
+        .samples
+        .iter()
+        .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32_767.0) as i16).to_le_bytes())
+        .collect();
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + data.len() as u32).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(pcm.rate.to_le_bytes());
+    wav.extend((pcm.rate * 2).to_le_bytes());
+    wav.extend(2u16.to_le_bytes());
+    wav.extend(16u16.to_le_bytes());
+    wav.extend(b"data");
+    wav.extend((data.len() as u32).to_le_bytes());
+    wav.extend(data);
+    std::fs::write(path, wav).unwrap();
+}
+
+#[test]
+#[ignore = "butuh model dan runtime"]
+fn the_real_voice_is_understood_by_the_real_recogniser() {
+    let engine = engine();
+    let runtime = vad::load_runtime(&runtime_library()).unwrap();
+    let models = manifest::verify_tts(&root().join("models")).unwrap();
+    let voice = Supertonic::load(runtime, &models).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    for id in ["id_male", "id_female"] {
+        let began = Instant::now();
+        let pcm = voice
+            .synthesize(
+                "Pengembalian dana diproses paling lambat 7 hari kerja setelah barang kami terima.",
+                id,
+                1.0,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+        let seconds = pcm.samples.len() as f32 / pcm.rate as f32;
+        eprintln!("{id}: {seconds:.1} dtk audio dalam {:?}", began.elapsed());
+        assert!((2.0..12.0).contains(&seconds), "{seconds} detik");
+        let path = temp.path().join(format!("{id}.wav"));
+        write_wav(&path, &pcm);
+        if let Ok(keep) = std::env::var("ESAS_SIMPAN_SUARA") {
+            std::fs::copy(&path, Path::new(&keep).join(format!("{id}.wav"))).unwrap();
+        }
+        let heard = engine
+            .recognize(
+                &read_wav(&path, 60.0).unwrap(),
+                Some("id"),
+                &Arc::new(AtomicBool::new(false)),
+            )
+            .unwrap();
+        let text: String = heard
+            .segments
+            .iter()
+            .map(|s| s.text.to_lowercase())
+            .collect();
+        let found = ["dana", "hari", "kerja", "barang", "terima"]
+            .iter()
+            .filter(|word| text.contains(*word))
+            .count();
+        assert!(found >= 4, "{id}: {text}");
+    }
+    let cancelled = voice.synthesize("Halo.", "default", 1.0, &AtomicBool::new(true));
+    assert!(cancelled.is_err());
 }

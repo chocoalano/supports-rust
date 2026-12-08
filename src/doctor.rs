@@ -7,6 +7,8 @@ use serde::Serialize;
 
 use crate::config::Settings;
 use crate::manifest::{self, ModelEntry};
+use crate::rag;
+use crate::tts;
 use crate::whisper::WhisperEngine;
 use crate::{cpu, vad};
 
@@ -69,6 +71,10 @@ pub struct Report {
     pub runtime: Runtime,
     /// Memuat VAD dan Whisper sungguhan; hanya bila tiga di atas lulus.
     pub engine: Check,
+    /// Model chatbot dan embedding; lulus bila chatbot dimatikan.
+    pub chat: Check,
+    /// Model suara; lulus bila text-to-speech dimatikan.
+    pub tts: Check,
     pub warnings: Vec<String>,
 }
 
@@ -123,6 +129,16 @@ pub fn run(settings: &Settings, base: &Path, config_file: Option<&Path>) -> Repo
         _ => Check::failed("not_checked", "perbaiki pemeriksaan di atas dahulu"),
     };
 
+    let chat = match settings.chat_enabled.then(|| rag::load_embedder(settings)) {
+        None | Some(Ok(_)) => Check::passed(),
+        Some(Err(e)) => Check::failed(e.reason, e.detail),
+    };
+
+    let tts = match settings.tts_enabled.then(|| tts::load(settings)) {
+        None | Some(Ok(_)) => Check::passed(),
+        Some(Err((reason, detail))) => Check::failed(reason, detail),
+    };
+
     let mut warnings = Vec::new();
     if settings.api_keys.is_empty() && !settings.debug {
         warnings.push("FSA_API_KEYS kosong: semua permintaan transkripsi akan dijawab 503".into());
@@ -135,7 +151,13 @@ pub fn run(settings: &Settings, base: &Path, config_file: Option<&Path>) -> Repo
     }
 
     Report {
-        ok: cpu.ok && temp_dir.ok && models.check.ok && runtime.check.ok && engine.ok,
+        ok: cpu.ok
+            && temp_dir.ok
+            && models.check.ok
+            && runtime.check.ok
+            && engine.ok
+            && chat.ok
+            && tts.ok,
         version: env!("CARGO_PKG_VERSION"),
         commit: env!("BUILD_COMMIT"),
         target: env!("BUILD_TARGET"),
@@ -150,6 +172,8 @@ pub fn run(settings: &Settings, base: &Path, config_file: Option<&Path>) -> Repo
         models,
         runtime,
         engine,
+        chat,
+        tts,
         warnings,
     }
 }
@@ -202,6 +226,8 @@ impl std::fmt::Display for Report {
             writeln!(f, "        {info}")?;
         }
         line(f, "mesin transkripsi", &self.engine)?;
+        line(f, "chatbot (model dan embedding)", &self.chat)?;
+        line(f, "suara (text-to-speech)", &self.tts)?;
         for warning in &self.warnings {
             writeln!(f, "[PERHATIAN] {warning}")?;
         }

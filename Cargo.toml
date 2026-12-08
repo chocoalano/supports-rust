@@ -1,6 +1,6 @@
 [package]
 name = "esas-supports-rust"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.92"
 publish = false
@@ -14,17 +14,32 @@ path = "src/main.rs"
 [dependencies]
 axum = { version = "0.8.9", features = ["multipart"] }
 clap = { version = "4.6.10", features = ["derive"] }
+# 5.13.0 adalah rilis terakhir yang tidak memaksa ONNX Runtime 1.24, yang tidak punya paket macOS Intel.
+fastembed = { version = "=5.13.0", default-features = false, features = ["ort-load-dynamic"] }
 futures-util = "0.3.34"
-ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-23"] }
+getrandom = "0.4.4"
+ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "load-dynamic"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 subtle = "2.6.1"
+sysinfo = { version = "~0.38.4", default-features = false, features = ["system"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "fs", "io-util", "sync", "time", "net"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+utoipa-swagger-ui = { version = "10.0.2", default-features = false, features = ["axum", "vendored"] }
 whisper-rs = { version = "0.16.0", features = ["tracing_backend"] }
+ureq = { version = "3", default-features = false }
+mp3lame-encoder = "0.3.0"
+unicode-normalization = "0.1.26"
+base64 = "0.23"
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8.1"
+
+[workspace]
+members = ["panel"]
 
 [profile.release]
 lto = "thin"
@@ -32,6 +47,22 @@ codegen-units = 1
 strip = "symbols"
 panic = "unwind"
 
+# Tanpa optimasi, memeriksa password pada build debug memakan beberapa detik.
+# Tanpa optimasi, memeriksa checksum model 1 GB pada build debug memakan waktu lama.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 [dev-dependencies]
 http-body-util = "0.1.5"
 tower = { version = "0.5.3", features = ["util"] }
+
+# Biner ujinya sekaligus menjadi llama-server tiruan.
+[[test]]
+name = "llm"
+harness = false

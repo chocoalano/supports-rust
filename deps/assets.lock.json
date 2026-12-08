@@ -56,7 +56,183 @@
         "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
         "source": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.1/src/silero_vad/data/silero_vad.onnx",
         "license": "MIT"
+      },
+      {
+        "role": "embedding",
+        "name": "multilingual-e5-small",
+        "version": "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+        "format": "onnx",
+        "file": "e5-small-int8.onnx",
+        "size": 118308185,
+        "sha256": "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
+        "source": "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/onnx/model_quantized.onnx",
+        "license": "MIT"
+      },
+      {
+        "role": "embedding-tokenizer",
+        "name": "multilingual-e5-small",
+        "version": "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+        "format": "json",
+        "file": "e5-tokenizer.json",
+        "size": 17082730,
+        "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+        "source": "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/tokenizer.json",
+        "license": "MIT"
+      },
+      {
+        "role": "embedding-config",
+        "name": "multilingual-e5-small",
+        "version": "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+        "format": "json",
+        "file": "e5-config.json",
+        "size": 658,
+        "sha256": "cb99455288675345e1a4f411438d5d0adbba5fbd3a67ea4fb03c015433b996c1",
+        "source": "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/config.json",
+        "license": "MIT"
+      },
+      {
+        "role": "embedding-special-tokens",
+        "name": "multilingual-e5-small",
+        "version": "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+        "format": "json",
+        "file": "e5-special-tokens-map.json",
+        "size": 167,
+        "sha256": "d05497f1da52c5e09554c0cd874037a083e1dc1b9cfd48034d1c717f1afc07a7",
+        "source": "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/special_tokens_map.json",
+        "license": "MIT"
+      },
+      {
+        "role": "embedding-tokenizer-config",
+        "name": "multilingual-e5-small",
+        "version": "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+        "format": "json",
+        "file": "e5-tokenizer-config.json",
+        "size": 443,
+        "sha256": "a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b",
+        "source": "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/tokenizer_config.json",
+        "license": "MIT"
+      },
+      {
+        "role": "llm",
+        "name": "qwen3.5-2b-instruct",
+        "version": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+        "format": "gguf",
+        "file": "qwen3.5-2b-q4_k_m.gguf",
+        "size": 1280835840,
+        "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+        "source": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
+        "license": "Apache-2.0"
+      },
+      {
+        "role": "tts-duration",
+        "name": "supertonic-3",
+        "version": "cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4",
+        "format": "onnx",
+        "file": "tts-duration.int8.onnx",
+        "size": 3700147,
+        "sha256": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
+        "source": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/duration_predictor.int8.onnx",
+        "license": "OpenRAIL-M"
+      },
+      {
+        "role": "tts-text-encoder",
+        "name": "supertonic-3",
+        "version": "cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4",
+        "format": "onnx",
+        "file": "tts-text-encoder.int8.onnx",
+        "size": 36416150,
+        "sha256": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff",
+        "source": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/text_encoder.int8.onnx",
+        "license": "OpenRAIL-M"
+      },
+      {
+        "role": "tts-vector-estimator",
+        "name": "supertonic-3",
+        "version": "cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4",
+        "format": "onnx",
+        "file": "tts-vector-estimator.int8.onnx",
+        "size": 78400833,
+        "sha256": "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd",
+        "source": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/vector_estimator.int8.onnx",
+        "license": "OpenRAIL-M"
+      },
+      {
+        "role": "tts-vocoder",
+        "name": "supertonic-3",
+        "version": "cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4",
+        "format": "onnx",
+        "file": "tts-vocoder.int8.onnx",
+        "size": 25991073,
+        "sha256": "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152",
+        "source": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/vocoder.int8.onnx",
+        "license": "OpenRAIL-M"
+      },
+      {
+        "role": "tts-config",
+        "name": "supertonic-3",
+        "version": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+        "format": "json",
+        "file": "tts-config.json",
+        "size": 8253,
+        "sha256": "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09",
+        "source": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/tts.json",
+        "license": "OpenRAIL-M"
+      },
+      {
+        "role": "tts-indexer",
+        "name": "supertonic-3",
+        "version": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+        "format": "json",
+        "file": "tts-unicode-indexer.json",
+        "size": 277676,
+        "sha256": "9bf7346e43883a81f8645c81224f786d43c5b57f3641f6e7671a7d6c493cb24f",
+        "source": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/unicode_indexer.json",
+        "license": "OpenRAIL-M"
+      },
+      {
+        "role": "tts-voice-male",
+        "name": "supertonic-3",
+        "version": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+        "format": "json",
+        "file": "tts-voice-m1.json",
+        "size": 291748,
+        "sha256": "e35604687f5d23694b8e91593a93eec0e4eca6c0b02bb8ed69139ab2ea6b0a5b",
+        "source": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/voice_styles/M1.json",
+        "license": "OpenRAIL-M"
+      },
+      {
+        "role": "tts-voice-female",
+        "name": "supertonic-3",
+        "version": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+        "format": "json",
+        "file": "tts-voice-f1.json",
+        "size": 292046,
+        "sha256": "bbdec6ee00231c2c742ad05483df5334cab3b52fda3ba38e6a07059c4563dbc2",
+        "source": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/voice_styles/F1.json",
+        "license": "OpenRAIL-M"
       }
     ]
+  },
+  "llama_cpp": {
+    "version": "b13070",
+    "license": "MIT",
+    "targets": {
+      "aarch64-apple-darwin": {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13070/llama-b13070-bin-macos-arm64.tar.gz",
+        "sha256": "3e0f70da95798e3f4821adc02218b5c50383b5721748063163034314b8c4a2e6"
+      },
+      "x86_64-apple-darwin": {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13070/llama-b13070-bin-macos-x64.tar.gz",
+        "sha256": "6a3590eb050a32489004fe7069cbc1b1645e029ce6e89d50f439ad62e194031e"
+      },
+      "x86_64-unknown-linux-gnu": {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13070/llama-b13070-bin-ubuntu-x64.tar.gz",
+        "sha256": "868b606175d1022de0c6c8119748af9718ea63de8b92408075f12706a4191792"
+      },
+      "x86_64-pc-windows-msvc": {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13070/llama-b13070-bin-win-cpu-x64.zip",
+        "sha256": "e8d11c4aa52db98957a50bcae9bcfd9599252d333ac5c0e0259b2810927c2bab"
+      }
+    }
   }
 }

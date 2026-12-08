@@ -1,8 +1,16 @@
 //! API HTTP: kontrak speech-to-text yang sama dengan layanan lama.
 
+mod chat;
+mod docs;
 mod form;
+mod kb;
 mod log;
+mod quiz;
+mod roleplay;
+mod speech_out;
+mod trainer;
 mod transcribe;
+mod voice;
 
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
@@ -10,7 +18,7 @@ use std::time::Instant;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router, middleware};
 use serde_json::json;
 
@@ -19,7 +27,15 @@ use crate::auth::{self, Authenticator, Limiter};
 use crate::config::Settings;
 use crate::engine::Engine;
 use crate::error::ApiError;
+use crate::rag::assistant::{Assistant, Generator};
+use crate::rag::session::Sessions;
+use crate::trainer::guide::Walk;
+use crate::trainer::live::Live;
+use crate::trainer::quiz::Quiz;
+use crate::trainer::roleplay::RolePlay;
+use chat::{ChatState, Chatbot};
 use log::Caller;
+use speech_out::TtsState;
 
 #[derive(Clone)]
 enum EngineState {
@@ -35,6 +51,14 @@ pub struct AppState {
     gate: Gate,
     auth: Authenticator,
     limiter: Limiter,
+    chat: RwLock<ChatState>,
+    sessions: Arc<Sessions>,
+    guides: Live<Walk>,
+    quizzes: Live<Quiz>,
+    roleplays: Live<RolePlay>,
+    chat_gate: Gate,
+    tts: RwLock<TtsState>,
+    tts_gate: Gate,
 }
 
 impl AppState {
@@ -48,6 +72,16 @@ impl AppState {
             auth: Authenticator::new(&settings.api_keys, settings.debug),
             limiter: Limiter::new(settings.rate_limit_per_minute),
             engine: RwLock::new(EngineState::Loading),
+            chat: RwLock::new(ChatState::Loading),
+            sessions: Arc::default(),
+            guides: Live::default(),
+            quizzes: Live::default(),
+            roleplays: Live::default(),
+            // Model bahasa memakai semua thread yang diberikan, jadi satu jawaban sekali jalan.
+            chat_gate: Gate::new(1, 4, settings.queue_timeout),
+            tts: RwLock::new(TtsState::Loading),
+            // Satu sintesis sekali jalan: tiap model suara memakai beberapa thread sendiri.
+            tts_gate: Gate::new(1, 8, settings.queue_timeout),
             model: RwLock::new("unknown".into()),
             settings,
         })
@@ -60,6 +94,26 @@ impl AppState {
 
     pub fn set_failed(&self, reason: &'static str) {
         *self.engine.write().unwrap_or_else(|e| e.into_inner()) = EngineState::Failed(reason);
+    }
+
+    pub fn set_tts_ready(&self, voice: Arc<dyn crate::tts::Synthesizer>) {
+        *self.tts.write().unwrap_or_else(|e| e.into_inner()) = TtsState::Ready(voice);
+    }
+
+    pub fn set_tts_failed(&self, reason: &'static str) {
+        *self.tts.write().unwrap_or_else(|e| e.into_inner()) = TtsState::Failed(reason);
+    }
+
+    pub fn set_chat_ready(&self, assistant: Assistant, generator: Arc<dyn Generator>) {
+        *self.chat.write().unwrap_or_else(|e| e.into_inner()) =
+            ChatState::Ready(Arc::new(Chatbot {
+                assistant,
+                generator,
+            }));
+    }
+
+    pub fn set_chat_failed(&self, reason: &'static str) {
+        *self.chat.write().unwrap_or_else(|e| e.into_inner()) = ChatState::Failed(reason);
     }
 
     fn engine(&self) -> EngineState {
@@ -108,6 +162,13 @@ async fn ready(State(state): State<Arc<AppState>>) -> Response {
         EngineState::Failed(reason) => Some(reason),
         EngineState::Ready(_) => None,
     };
+    let spoken_enabled = state.settings.tts_enabled;
+    let spoken = match &*state.tts.read().unwrap_or_else(|e| e.into_inner()) {
+        _ if !spoken_enabled => Some("disabled"),
+        TtsState::Loading => Some("loading"),
+        TtsState::Failed(reason) => Some(*reason),
+        TtsState::Ready(_) => None,
+    };
     let (code, status) = match reason {
         None => (StatusCode::OK, "ready"),
         Some(_) => (StatusCode::SERVICE_UNAVAILABLE, "not_ready"),
@@ -115,7 +176,7 @@ async fn ready(State(state): State<Arc<AppState>>) -> Response {
     let body = json!({
         "status": status,
         "stt": {"enabled": enabled, "ready": reason.is_none(), "reason": reason},
-        "tts": {"enabled": false, "ready": false, "reason": "disabled"},
+        "tts": {"enabled": spoken_enabled, "ready": spoken.is_none(), "reason": spoken},
     });
     (code, Json(body)).into_response()
 }
@@ -125,7 +186,7 @@ async fn capabilities(State(state): State<Arc<AppState>>, headers: HeaderMap) ->
         return no_store(e.into_response());
     }
     let s = &state.settings;
-    let none = json!({"min": 0, "max": 0});
+    let percent = json!({"min": -100, "max": 100});
     no_store(
         Json(json!({
             "stt": {
@@ -140,52 +201,117 @@ async fn capabilities(State(state): State<Arc<AppState>>, headers: HeaderMap) ->
                 "allowed_languages": s.allowed_languages,
             },
             "tts": {
-                "enabled": false, "provider": "none", "media_type": "audio/mpeg",
-                "default_voice": "default", "voices": [], "max_text_chars": 0,
-                "rate": none, "volume": none, "timeout_seconds": 0.0,
+                "enabled": s.tts_enabled,
+                "provider": "supertonic",
+                "media_type": "audio/mpeg",
+                "default_voice": s.tts_default_voice,
+                "voices": crate::tts::VOICES,
+                "max_text_chars": s.tts_max_text_chars,
+                "rate": percent,
+                "volume": percent,
+                "timeout_seconds": s.queue_timeout.as_secs_f64(),
             },
         }))
         .into_response(),
     )
 }
 
-/// TTS tidak ada di layanan ini; dijawab seperti layanan lama dengan TTS dimatikan.
-async fn tts_disabled(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let error = match state.guard(&headers) {
-        Err(e) => e,
-        Ok(_) => ApiError::new(
-            503,
-            "tts_disabled",
-            "Text-to-speech is disabled on this service.",
-        ),
-    };
-    no_store(error.into_response())
-}
-
 fn detail(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "detail": message }))).into_response()
+}
+
+/// Detik sejak 1970 (UTC).
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
     let prefix = state.settings.api_prefix.clone();
     let path = |p: &str| format!("{prefix}{p}");
     let upload_limit = transcribe::body_limit(&state.settings) as usize;
-    Router::new()
+    let docs = state.settings.docs_enabled.then(|| docs::router(&prefix));
+    let api = Router::new()
         .route(&path("/health"), get(health))
         .route(&path("/speech/ready"), get(ready))
         .route(&path("/speech/capabilities"), get(capabilities))
-        .route(&path("/speech/voices"), get(tts_disabled))
-        .route(&path("/speech/synthesize"), post(tts_disabled))
+        .route(&path("/speech/voices"), get(speech_out::voices))
+        .route(&path("/speech/synthesize"), post(speech_out::synthesize))
         .route(
             &path("/speech/transcribe"),
             post(transcribe::transcribe).layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route(
+            &path("/kb/ingest"),
+            post(kb::ingest).layer(DefaultBodyLimit::max(kb::MAX_REQUEST)),
+        )
+        .route(&path("/kb/list"), get(kb::list))
+        .route(&path("/kb/{id}"), delete(kb::remove))
+        .route(
+            &path("/trainer/corrections"),
+            get(trainer::corrections).post(trainer::correct),
+        )
+        .route(
+            &path("/trainer/corrections/{id}"),
+            delete(trainer::forget_correction),
+        )
+        .route(
+            &path("/trainer/ask"),
+            post(chat::ask).layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route(
+            &path("/trainer/guide"),
+            post(trainer::guide).layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route(
+            &path("/trainer/questions"),
+            get(quiz::questions).post(quiz::write),
+        )
+        .route(&path("/trainer/questions/generate"), post(quiz::generate))
+        .route(
+            &path("/trainer/questions/{id}"),
+            put(quiz::change).delete(quiz::remove),
+        )
+        .route(
+            &path("/trainer/quiz"),
+            post(quiz::start).layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route(
+            &path("/trainer/quiz/{id}/answer"),
+            post(quiz::answer).layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route(
+            &path("/trainer/roleplay"),
+            post(roleplay::start).layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route(
+            &path("/trainer/roleplay/{id}/reply"),
+            post(roleplay::reply).layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route(
+            &path("/trainer/roleplay/{id}/finish"),
+            post(roleplay::finish).layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route(
+            &path("/trainer/unanswered"),
+            get(trainer::unanswered).delete(trainer::clear_unanswered),
+        )
+        .route(
+            &path("/chat"),
+            post(chat::chat).layer(DefaultBodyLimit::max(upload_limit)),
         )
         .fallback(async || detail(StatusCode::NOT_FOUND, "Not Found"))
         .method_not_allowed_fallback(async || {
             detail(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed")
         })
         .layer(middleware::from_fn(log::access_log))
-        .with_state(state)
+        .with_state(state);
+    // Digabung sesudah lapisan log: aset dokumentasi tidak perlu dicatat.
+    match docs {
+        Some(docs) => api.merge(docs),
+        None => api,
+    }
 }
 
 #[cfg(test)]

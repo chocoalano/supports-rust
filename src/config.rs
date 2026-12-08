@@ -1,6 +1,6 @@
 //! Konfigurasi dari environment `FSA_*` (nama sama dengan layanan lama) dan file `KEY=VALUE`.
 
-use std::collections::HashMap;
+pub use crate::envfile::parse_env_file;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -24,6 +24,9 @@ pub struct Settings {
     pub listen_addr: SocketAddr,
     pub log_level: String,
     pub log_json: bool,
+    /// Bila diisi, log ditulis ke berkas ini, bukan ke stderr.
+    pub log_file: Option<PathBuf>,
+    pub docs_enabled: bool,
     pub api_keys: Vec<ApiKey>,
     pub rate_limit_per_minute: u32,
     pub model_dir: PathBuf,
@@ -45,7 +48,29 @@ pub struct Settings {
     pub max_audio_bytes: u64,
     pub max_audio_seconds: f64,
     pub audio_types: Vec<String>,
+
+    pub tts_enabled: bool,
+    pub tts_default_voice: String,
+    pub tts_max_text_chars: usize,
+
+    pub chat_enabled: bool,
+    /// Menyimpan pertanyaan yang belum terjawab untuk admin.
+    pub unanswered_enabled: bool,
+    /// Kemiripan minimum agar sebuah potongan dokumen dianggap menjawab.
+    pub chat_threshold: f32,
+    /// Jawaban bila informasinya tidak ada di basis pengetahuan.
+    pub chat_fallback: String,
+    pub chat_max_tokens: u32,
+    pub chat_context_tokens: u32,
+    pub chat_threads: usize,
+    pub kb_dir: PathBuf,
+    pub llm_server: PathBuf,
 }
+
+/// Diukur pada multilingual-e5-small dengan pertanyaan Indonesia: skornya berhimpit di atas.
+pub const DEFAULT_THRESHOLD: f32 = 0.82;
+const DEFAULT_FALLBACK: &str = "Maaf, informasi tersebut belum tersedia pada kami. \
+Silakan hubungi admin atau CS kami agar dapat dibantu lebih lanjut.";
 
 /// Hanya menyebut nama variabel dan alasan, tidak pernah nilainya.
 #[derive(Debug)]
@@ -58,29 +83,6 @@ impl std::fmt::Display for ConfigError {
 }
 
 impl std::error::Error for ConfigError {}
-
-/// Baris `KEY=VALUE`; `#` komentar; tanda kutip pembungkus dibuang.
-pub fn parse_env_file(text: &str) -> HashMap<String, String> {
-    text.trim_start_matches('\u{feff}')
-        .lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            if line.starts_with('#') {
-                return None;
-            }
-            let line = line.strip_prefix("export ").unwrap_or(line);
-            let (key, value) = line.split_once('=')?;
-            let value = value.trim();
-            let unquoted = ['"', '\'']
-                .iter()
-                .find_map(|q| value.strip_prefix(*q).and_then(|v| v.strip_suffix(*q)));
-            Some((
-                key.trim().to_string(),
-                unquoted.unwrap_or(value).to_string(),
-            ))
-        })
-        .collect()
-}
 
 impl Settings {
     /// `base` adalah folder paket (tempat executable); path relatif diselesaikan terhadapnya.
@@ -153,6 +155,42 @@ impl Settings {
             }
         }
 
+        let tts_default_voice = p.string("FSA_TTS_DEFAULT_VOICE", "default");
+        if !crate::tts::VOICES.iter().any(|v| v.id == tts_default_voice) {
+            p.fail(
+                "FSA_TTS_DEFAULT_VOICE",
+                "must be default, id_male, or id_female",
+            );
+        }
+        let tts_max_text_chars = p.number("FSA_TTS_MAX_TEXT_CHARS", 3000usize);
+        if tts_max_text_chars == 0 {
+            p.fail("FSA_TTS_MAX_TEXT_CHARS", "must be 1 or more");
+        }
+        let chat_threshold = p.number("FSA_CHAT_THRESHOLD", DEFAULT_THRESHOLD);
+        if !(0.0..=1.0).contains(&chat_threshold) {
+            p.fail("FSA_CHAT_THRESHOLD", "must be between 0 and 1");
+        }
+        let chat_max_tokens = p.number("FSA_CHAT_MAX_TOKENS", 400u32);
+        if chat_max_tokens == 0 {
+            p.fail("FSA_CHAT_MAX_TOKENS", "must be 1 or more");
+        }
+        // Di bawah ini tiga potongan dokumen sudah tidak muat.
+        let chat_context_tokens = p.number("FSA_CHAT_CONTEXT_TOKENS", 6144u32);
+        if chat_context_tokens < 4096 {
+            p.fail("FSA_CHAT_CONTEXT_TOKENS", "must be 4096 or more");
+        }
+        let mut chat_threads = p.number("FSA_CHAT_THREADS", 0usize);
+        if chat_threads == 0 {
+            chat_threads = std::thread::available_parallelism()
+                .map_or(4, |n| n.get())
+                .clamp(1, 8);
+        }
+        let llm_server = if cfg!(windows) {
+            "llama/llama-server.exe"
+        } else {
+            "llama/llama-server"
+        };
+
         let runtime = if cfg!(windows) {
             "onnxruntime.dll"
         } else if cfg!(target_os = "macos") {
@@ -170,6 +208,8 @@ impl Settings {
             listen_addr,
             log_level: p.string("FSA_LOG_LEVEL", "info").to_lowercase(),
             log_json: p.string("FSA_LOG_FORMAT", "text") == "json",
+            log_file: p.raw("FSA_LOG_FILE").map(|path| base.join(path)),
+            docs_enabled: p.boolean("FSA_DOCS_ENABLED", true),
             api_keys,
             rate_limit_per_minute: p.number("FSA_RATE_LIMIT_PER_MINUTE", 60u32),
             model_dir: base.join(p.string("FSA_MODEL_DIR", "models")),
@@ -198,6 +238,18 @@ impl Settings {
                     "application/octet-stream",
                 ],
             ),
+            tts_enabled: p.boolean("FSA_TTS_ENABLED", true),
+            tts_default_voice,
+            tts_max_text_chars,
+            chat_enabled: p.boolean("FSA_CHAT_ENABLED", true),
+            unanswered_enabled: p.boolean("FSA_UNANSWERED_ENABLED", true),
+            chat_threshold,
+            chat_fallback: p.string("FSA_CHAT_FALLBACK", DEFAULT_FALLBACK),
+            chat_max_tokens,
+            chat_context_tokens,
+            chat_threads,
+            kb_dir: base.join(p.string("FSA_KB_DIR", "kb")),
+            llm_server: base.join(p.string("FSA_LLM_SERVER", llm_server)),
         };
         if p.problems.is_empty() {
             Ok(settings)
@@ -324,6 +376,7 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     fn load(pairs: &[(&str, &str)]) -> Result<Settings, ConfigError> {
         let map: HashMap<String, String> = pairs
@@ -359,6 +412,32 @@ mod tests {
         .unwrap();
         assert_eq!(s.model_dir, Path::new("/opt/esas pakét/data/m"));
         assert_eq!(s.ort_library, Path::new("/usr/x.so"));
+    }
+
+    #[test]
+    fn the_chatbot_is_on_with_bounded_answers_and_a_polite_fallback() {
+        let s = load(&[]).unwrap();
+        assert!(s.chat_enabled);
+        assert_eq!(s.chat_threshold, DEFAULT_THRESHOLD);
+        assert_eq!((s.chat_max_tokens, s.chat_context_tokens), (400, 6144));
+        assert!(s.chat_threads >= 1);
+        assert!(s.chat_fallback.contains("Maaf"), "{}", s.chat_fallback);
+        assert!(s.chat_fallback.contains("CS"), "{}", s.chat_fallback);
+        assert_eq!(s.kb_dir, Path::new("/opt/esas pakét/kb"));
+        assert!(s.llm_server.starts_with("/opt/esas pakét/llama"));
+
+        let s = load(&[("FSA_CHAT_THRESHOLD", "0.72")]).unwrap();
+        assert_eq!(s.chat_threshold, 0.72);
+        for (name, bad) in [
+            ("FSA_CHAT_THRESHOLD", "1.5"),
+            ("FSA_CHAT_THRESHOLD", "-0.1"),
+            ("FSA_CHAT_THRESHOLD", "tinggi"),
+            ("FSA_CHAT_MAX_TOKENS", "0"),
+            ("FSA_CHAT_CONTEXT_TOKENS", "1000"),
+        ] {
+            let error = load(&[(name, bad)]).unwrap_err();
+            assert!(error.0.iter().any(|p| p.starts_with(name)), "{error}");
+        }
     }
 
     #[test]

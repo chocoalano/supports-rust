@@ -1,0 +1,13 @@
+Package: esas-supports
+Version: @VERSION@
+Architecture: amd64
+Maintainer: ESAS <noreply@localhost>
+Installed-Size: @SIZE@
+Section: utils
+Priority: optional
+Depends: libc6 (>= 2.35), libstdc++6, libgcc-s1, libgomp1, libssl3t64 | libssl3
+Recommends: libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libegl1, libgl1, libvulkan1, mesa-vulkan-drivers, xdg-utils, xdg-desktop-portal | zenity
+Description: Transkripsi suara dan chatbot lokal (CPU) dengan jendela kontrol
+ Layanan speech-to-text dan chatbot customer service (RAG) yang berjalan di
+ komputer sendiri, dengan tombol Start/Stop, unggah basis pengetahuan, dan
+ dokumentasi API (Swagger) di http://127.0.0.1:8002/docs/.

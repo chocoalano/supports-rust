@@ -1,21 +1,59 @@
 **Pra-rilis untuk uji coba.** Belum melalui uji penerimaan di host target.
 
-Layanan transkripsi lokal berbasis CPU. Unduh **dua** berkas: layanan sesuai sistem, dan model.
+Transkripsi suara, text-to-speech, chatbot customer service, dan pelatih karyawan lokal (CPU)
+dengan jendela kontrol, grafik
+pemakaian CPU/RAM, dan dokumentasi Swagger. Start, Stop, dan Restart dilindungi password
+(minta ke admin).
 
-| Sistem | Berkas layanan |
-|---|---|
-| Windows x64 | `esas-supports-rust-<versi>-x86_64-pc-windows-msvc.zip` |
-| Linux x64 (Ubuntu 22.04 / 24.04) | `esas-supports-rust-<versi>-x86_64-unknown-linux-gnu.tar.gz` |
-| macOS 15, Apple Silicon | `esas-supports-rust-<versi>-aarch64-apple-darwin.tar.gz` |
-| macOS 15, Intel | `esas-supports-rust-<versi>-x86_64-apple-darwin.tar.gz` |
+## Pasang
 
-Model untuk semua sistem: `esas-supports-rust-models-<versi>.tar.gz`.
+Unduh **satu** berkas sesuai sistem (sekitar 2 GB; model sudah ada di dalamnya).
 
-Cocokkan checksum dengan `SHA256SUMS`, lalu ikuti `BACA-DULU.md` di dalam paket layanan.
+| Sistem | Berkas | Cara pasang |
+|---|---|---|
+| Windows 10/11 x64 | `esas-supports-<versi>-windows-x64-setup.exe` | Klik dua kali, ikuti petunjuk |
+| macOS 15, Apple Silicon | `esas-supports-<versi>-macos-arm64.dmg` | Buka, seret **ESAS Supports** ke Applications |
+| macOS 15, Intel | `esas-supports-<versi>-macos-intel.dmg` | Sama seperti di atas |
+| Ubuntu 22.04 / 24.04 x64 | `esas-supports_<versi>_amd64.deb` | `sudo apt install ./esas-supports_<versi>_amd64.deb` |
 
-Batasan:
+Lalu buka **ESAS Supports**, tekan **Start**, masukkan password, dan klik **Buka Swagger**.
+Di Swagger, tekan **Authorize** dan tempel API key (tab **Akses**, tombol **Salin**).
+Pemasangan tidak menyalakan layanan sendiri.
 
-- Hanya menerima WAV, dan hanya transkripsi (STT).
-- Program belum ditandatangani; Windows SmartScreen atau macOS Gatekeeper dapat memperingatkan.
+## Suara dan pelatih
+
+- `POST /api/v1/speech/synthesize` mengubah teks menjadi MP3. Semua percakapan bisa ditanya
+  dengan rekaman WAV dan menjawab dengan suara. **Suaranya buatan mesin**; beri tahu pendengar.
+- Pelatih (`/api/v1/trainer`): tanya materi, panduan aplikasi langkah demi langkah, kuis,
+  latihan menjadi CS, koreksi jawaban chatbot, dan daftar pertanyaan yang belum terjawab.
+  Draf soal buatan model harus disetujui dulu.
+
+## Chatbot
+
+Buka tab **Pengetahuan**, unggah dokumen `.md` atau `.txt` (boleh banyak sekaligus), lalu
+tanya lewat `POST /api/v1/chat`. Chatbot menjawab hanya dari dokumen itu; pertanyaan di luar
+dokumen diarahkan ke admin/CS. Pertanyaan pertama lebih lambat karena model baru dimuat.
+
+Aplikasi belum ditandatangani:
+
+- Windows: bila SmartScreen muncul, pilih **More info** lalu **Run anyway**.
+- macOS: setelah ditolak pertama kali, buka **System Settings > Privacy & Security** lalu
+  **Open Anyway**.
+
+## Berkas lain
+
+Arsip `esas-supports-rust-<versi>-<target>` dan `esas-supports-rust-models-<versi>.tar.gz`
+untuk pemasangan manual tanpa jendela. Checksum semua berkas ada di `SHA256SUMS`.
+
+## Batasan
+
+- Transkripsi hanya menerima WAV.
+- Mutu suara dan pelafalan belum dinilai.
+- Penilaian kuis dan latihan CS memakai model kecil: hanya benar/salah dan bisa keliru.
+- Pertanyaan pelanggan yang tidak terjawab disimpan di disk (bisa dimatikan).
+- RAM bebas yang disarankan 4 GB (perkiraan, belum diukur).
+- Mutu jawaban chatbot belum dinilai. Model bahasanya kecil (Qwen3.5-2B) dan bisa keliru.
+- Siapa pun yang memegang API key bisa menambah dan menghapus dokumen, koreksi, dan soal.
 - Diuji pada runner GitHub Actions (Windows Server 2025, bukan Windows 11), belum pada host bersih.
-- Akurasi, latensi, dan pemakaian memori belum dibandingkan dengan layanan yang sedang dipakai.
+- Akurasi, latensi, dan pemakaian memori transkripsi belum dibandingkan dengan layanan yang
+  sedang dipakai.

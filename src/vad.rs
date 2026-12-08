@@ -1,8 +1,8 @@
 //! Silero VAD (ONNX) lewat ONNX Runtime yang dimuat dari folder paket.
 
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ort::environment::Environment;
 use ort::session::Session;
@@ -16,23 +16,24 @@ const CONTEXT: usize = 64;
 const STATE: usize = 2 * 128;
 
 /// Memuat pustaka ONNX Runtime sekali per proses. `library` harus path absolut.
-pub fn load_runtime(library: &Path) -> Result<Environment, String> {
-    static ENVIRONMENT: Mutex<Option<Environment>> = Mutex::new(None);
+/// Selama nilai kembaliannya hidup, seluruh sesi memakai lingkungan yang sama.
+pub fn load_runtime(library: &Path) -> Result<Arc<Environment>, String> {
+    static ENVIRONMENT: Mutex<Option<Arc<Environment>>> = Mutex::new(None);
     let mut current = ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(environment) = current.as_ref() {
         return Ok(environment.clone());
     }
-    let environment = ort::init_from(library)
+    ort::init_from(library)
         .map_err(|e| e.to_string())?
         .with_telemetry(false)
-        .build()
-        .map_err(|e| e.to_string())?;
+        .commit();
+    let environment = ort::environment::get_environment().map_err(|e| e.to_string())?;
     *current = Some(environment.clone());
     Ok(environment)
 }
 
 pub struct SileroVad {
-    environment: Environment,
+    _environment: Arc<Environment>,
     model: Vec<u8>,
 }
 
@@ -42,9 +43,12 @@ fn failed(e: impl std::fmt::Display) -> EngineError {
 
 impl SileroVad {
     /// Memuat model dan menjalankan satu window agar ketidakcocokan terlihat saat start.
-    pub fn load(environment: Environment, path: &Path) -> Result<Self, String> {
+    pub fn load(environment: Arc<Environment>, path: &Path) -> Result<Self, String> {
         let model = std::fs::read(path).map_err(|e| format!("VAD model: {e}"))?;
-        let vad = Self { environment, model };
+        let vad = Self {
+            _environment: environment,
+            model,
+        };
         match vad.probabilities(&[0.0; WINDOW], &AtomicBool::new(false)) {
             Ok(_) => Ok(vad),
             Err(EngineError::Failed(detail)) => Err(detail),
@@ -59,7 +63,7 @@ impl SileroVad {
         samples: &[f32],
         cancel: &AtomicBool,
     ) -> Result<Vec<f32>, EngineError> {
-        let mut session = Session::builder(&self.environment)
+        let mut session = Session::builder()
             .map_err(failed)?
             .with_intra_threads(1)
             .map_err(failed)?

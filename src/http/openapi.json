@@ -1,0 +1,1996 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "ESAS Supports",
+    "description": "Transkripsi suara, text-to-speech, chatbot customer service, dan pelatih karyawan, semuanya lokal di CPU. Klik **Authorize** dan isi API key (lihat jendela ESAS Supports atau `esas.env`), lalu coba `kb/ingest` dengan berkas Markdown dan `chat`, atau `speech/transcribe` dengan berkas WAV.",
+    "version": "0"
+  },
+  "tags": [
+    { "name": "Chatbot" },
+    { "name": "Basis pengetahuan" },
+    { "name": "Suara" },
+    { "name": "Pelatih" },
+    { "name": "Transkripsi" },
+    { "name": "Status" }
+  ],
+  "paths": {
+    "/chat": {
+      "post": {
+        "tags": ["Chatbot"],
+        "summary": "Tanya chatbot customer service",
+        "description": "Menjawab hanya dari basis pengetahuan. Bila tidak ada dokumen yang cukup mirip, jawabannya kalimat baku yang mengarahkan ke CS manusia dan `found` bernilai `false`. Bisa ditanya dengan rekaman (form `audio`) dan menjawab dengan suara (`speak`). Kirim `stream: true` (atau header `Accept: text/event-stream`) untuk menerima event `meta`, `token`, lalu `done` atau `error`; dengan `speak`, tiap kalimat menyusul sebagai event `audio`. Pertanyaan pertama setelah layanan menyala lebih lama karena model bahasa baru dimuat.",
+        "security": [{ "ApiKey": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["message"],
+                "properties": {
+                  "message": { "type": "string", "maxLength": 2000, "example": "Berapa lama pengiriman ke Bali?" },
+                  "session_id": { "type": "string", "maxLength": 64, "description": "Kirim kembali `session_id` dari jawaban sebelumnya agar percakapannya diingat (4 giliran terakhir, hilang setelah 30 menit diam atau layanan dimulai ulang)." },
+                  "stream": { "type": "boolean", "default": false },
+                  "speak": {"type": "boolean", "default": false, "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."},
+                  "voice": {"type": "string", "enum": ["default", "id_male", "id_female"]}
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {"type": "object", "required": ["audio"], "properties": {"audio": {"type": "string", "format": "binary", "description": "Rekaman WAV, pengganti `message`."}, "language": {"type": "string", "description": "Bahasa rekaman, misalnya `id`."}, "session_id": {"type": "string", "maxLength": 64}, "stream": {"type": "boolean", "default": false}, "speak": {"type": "boolean", "default": false, "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."}, "voice": {"type": "string", "enum": ["default", "id_male", "id_female"]}}}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Jawaban",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ChatAnswer" } },
+              "text/event-stream": { "schema": { "type": "string" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Error" },
+          "422": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "502": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/kb/ingest": {
+      "post": {
+        "tags": ["Basis pengetahuan"],
+        "summary": "Tambahkan artikel, FAQ, atau SOP",
+        "description": "Unggah banyak berkas `.md`/`.txt` sekaligus (maksimal 100 berkas, 1 MB per berkas, 20 MB per permintaan), atau kirim satu teks sebagai JSON. `category` menentukan pemakainya: `cs` (bawaan, jawaban untuk pelanggan), `pelatihan` (materi karyawan), atau `panduan` (cara mengoperasikan aplikasi); chatbot pelanggan hanya membaca `cs`. Dokumen dengan `source` (nama berkas) yang sama pada kategori yang sama menggantikan yang lama. Bila satu berkas ditolak, tidak ada yang disimpan.",
+        "security": [{ "ApiKey": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["files"],
+                "properties": {
+                  "files": { "type": "array", "items": { "type": "string", "format": "binary" } },
+                  "category": { "type": "string", "enum": ["cs", "pelatihan", "panduan"], "default": "cs", "description": "Berlaku untuk semua berkas dalam permintaan." }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title", "text"],
+                "properties": {
+                  "title": { "type": "string", "maxLength": 200, "example": "Pengiriman" },
+                  "text": { "type": "string", "example": "Pesanan ke Bali sampai dalam 4 sampai 7 hari kerja." },
+                  "source": { "type": "string", "maxLength": 200, "description": "Penanda asal; bawaan: sama dengan judul." },
+                  "category": { "type": "string", "enum": ["cs", "pelatihan", "panduan"], "default": "cs" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Tersimpan", "content": { "application/json": { "schema": { "type": "object", "properties": { "documents": { "type": "array", "items": { "$ref": "#/components/schemas/Document" } } } } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "422": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/kb/list": {
+      "get": {
+        "tags": ["Basis pengetahuan"],
+        "summary": "Daftar dokumen yang tersimpan",
+        "security": [{ "ApiKey": [] }],
+        "responses": {
+          "200": { "description": "Daftar", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Documents" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/kb/{id}": {
+      "delete": {
+        "tags": ["Basis pengetahuan"],
+        "summary": "Hapus satu dokumen",
+        "security": [{ "ApiKey": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Terhapus", "content": { "application/json": { "schema": { "type": "object", "properties": { "deleted": { "type": "string" } } } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/speech/synthesize": {
+      "post": {
+        "tags": [
+          "Suara"
+        ],
+        "summary": "Ubah teks menjadi suara (MP3)",
+        "description": "Suara buatan mesin (Supertonic 3, lokal di CPU). Beri tahu pendengar bahwa suaranya bukan manusia. Angka, rupiah, dan jam dibacakan dalam bahasa Indonesia.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 3000,
+                    "example": "Paket Anda tiba pukul 14.00."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  },
+                  "rate": {
+                    "type": "string",
+                    "example": "+0%",
+                    "description": "Kecepatan, -100% sampai +100%."
+                  },
+                  "volume": {
+                    "type": "string",
+                    "example": "+0%"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Audio MP3",
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/speech/voices": {
+      "get": {
+        "tags": [
+          "Suara"
+        ],
+        "summary": "Daftar suara",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Suara yang tersedia",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "default_voice": {
+                      "type": "string"
+                    },
+                    "voices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/ask": {
+      "post": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Tanya materi pelatihan",
+        "description": "Seperti `chat`, tetapi hanya membaca dokumen kategori `pelatihan`.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "session_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "stream": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "audio"
+                ],
+                "properties": {
+                  "audio": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Rekaman WAV, pengganti `message`."
+                  },
+                  "language": {
+                    "type": "string",
+                    "description": "Bahasa rekaman, misalnya `id`."
+                  },
+                  "session_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "stream": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Jawaban",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatAnswer"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/guide": {
+      "post": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Panduan mengoperasikan aplikasi",
+        "description": "Membaca dokumen kategori `panduan`. Daftar bernomor di dalamnya dibacakan satu langkah per giliran; balas `lanjut`, `ulangi`, atau `sebelumnya` dengan `session_id` yang sama.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "audio"
+                ],
+                "properties": {
+                  "audio": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Rekaman WAV, pengganti `message`."
+                  },
+                  "language": {
+                    "type": "string",
+                    "description": "Bahasa rekaman, misalnya `id`."
+                  },
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Satu langkah",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string"
+                    },
+                    "answer": {
+                      "type": "string"
+                    },
+                    "found": {
+                      "type": "boolean"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    },
+                    "step": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "total": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "title": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "transcript": {
+                      "type": "string"
+                    },
+                    "audio": {
+                      "type": "object",
+                      "properties": {
+                        "mime": {
+                          "type": "string"
+                        },
+                        "base64": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "audio_error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/questions": {
+      "get": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Daftar soal",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bank soal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "questions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Question"
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Tulis soal sendiri",
+        "description": "Langsung dianggap disetujui. `category` bawaan `pelatihan`; pakai `cs` untuk latihan menjadi CS.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "question",
+                  "answer"
+                ],
+                "properties": {
+                  "question": {
+                    "type": "string"
+                  },
+                  "answer": {
+                    "type": "string"
+                  },
+                  "document_id": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "cs",
+                      "pelatihan",
+                      "panduan"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tersimpan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Question"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/questions/generate": {
+      "post": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Buat draf soal dari dokumen",
+        "description": "Draf dibuat model dari satu potongan dokumen (`chunk`, mulai 0). Draf **belum dipakai** sampai disetujui: periksa, karena sebagian bisa keliru.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "document_id"
+                ],
+                "properties": {
+                  "document_id": {
+                    "type": "string"
+                  },
+                  "chunk": {
+                    "type": "integer",
+                    "default": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Draf",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "document_id": {
+                      "type": "string"
+                    },
+                    "chunk": {
+                      "type": "integer"
+                    },
+                    "chunks": {
+                      "type": "integer"
+                    },
+                    "questions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Question"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/questions/{id}": {
+      "put": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Ubah atau setujui soal",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "question": {
+                    "type": "string"
+                  },
+                  "answer": {
+                    "type": "string"
+                  },
+                  "approved": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tersimpan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Question"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Hapus soal",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Terhapus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/quiz": {
+      "post": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Mulai kuis",
+        "description": "Soal yang sudah disetujui diacak.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "cs",
+                      "pelatihan",
+                      "panduan"
+                    ],
+                    "default": "pelatihan"
+                  },
+                  "document_id": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "default": 5,
+                    "maximum": 20
+                  },
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Soal pertama",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string"
+                    },
+                    "answer": {
+                      "type": "string"
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "number": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "transcript": {
+                      "type": "string"
+                    },
+                    "audio": {
+                      "type": "object",
+                      "properties": {
+                        "mime": {
+                          "type": "string"
+                        },
+                        "base64": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "audio_error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/quiz/{id}/answer": {
+      "post": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Jawab satu soal",
+        "description": "Nilainya benar atau salah. Sesi hangus setelah 30 menit diam.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "audio"
+                ],
+                "properties": {
+                  "audio": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Rekaman WAV, pengganti `message`."
+                  },
+                  "language": {
+                    "type": "string",
+                    "description": "Bahasa rekaman, misalnya `id`."
+                  },
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Nilai dan soal berikutnya",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string"
+                    },
+                    "answer": {
+                      "type": "string"
+                    },
+                    "correct": {
+                      "type": "boolean"
+                    },
+                    "reference_answer": {
+                      "type": "string"
+                    },
+                    "question": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "number": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "type": "object",
+                      "properties": {
+                        "correct": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "review": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "transcript": {
+                      "type": "string"
+                    },
+                    "audio": {
+                      "type": "object",
+                      "properties": {
+                        "mime": {
+                          "type": "string"
+                        },
+                        "base64": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "audio_error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/roleplay": {
+      "post": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Mulai latihan menjadi CS",
+        "description": "Bot berperan sebagai pelanggan, berdasarkan soal `cs` yang disetujui.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "document_id": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "default": 3,
+                    "maximum": 20
+                  },
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pesan pelanggan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string"
+                    },
+                    "answer": {
+                      "type": "string"
+                    },
+                    "number": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "transcript": {
+                      "type": "string"
+                    },
+                    "audio": {
+                      "type": "object",
+                      "properties": {
+                        "mime": {
+                          "type": "string"
+                        },
+                        "base64": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "audio_error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/roleplay/{id}/reply": {
+      "post": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Balas pelanggan",
+        "description": "Tiap balasan dinilai sesuai SOP dan sopan.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "audio"
+                ],
+                "properties": {
+                  "audio": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Rekaman WAV, pengganti `message`."
+                  },
+                  "language": {
+                    "type": "string",
+                    "description": "Bahasa rekaman, misalnya `id`."
+                  },
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Nilai dan pelanggan berikutnya",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string"
+                    },
+                    "answer": {
+                      "type": "string"
+                    },
+                    "sesuai_sop": {
+                      "type": "boolean"
+                    },
+                    "sopan": {
+                      "type": "boolean"
+                    },
+                    "reference_answer": {
+                      "type": "string"
+                    },
+                    "number": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    },
+                    "transcript": {
+                      "type": "string"
+                    },
+                    "audio": {
+                      "type": "object",
+                      "properties": {
+                        "mime": {
+                          "type": "string"
+                        },
+                        "base64": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "audio_error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/roleplay/{id}/finish": {
+      "post": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Selesaikan latihan",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "speak": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "id_male",
+                      "id_female"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ringkasan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string"
+                    },
+                    "answer": {
+                      "type": "string"
+                    },
+                    "replies": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "sesuai_sop": {
+                      "type": "integer"
+                    },
+                    "sopan": {
+                      "type": "integer"
+                    },
+                    "turns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "transcript": {
+                      "type": "string"
+                    },
+                    "audio": {
+                      "type": "object",
+                      "properties": {
+                        "mime": {
+                          "type": "string"
+                        },
+                        "base64": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "audio_error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/corrections": {
+      "get": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Daftar koreksi chatbot",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Koreksi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "corrections": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Tetapkan jawaban chatbot",
+        "description": "Pertanyaan pelanggan yang kata pentingnya sama (urutan dan sapaan diabaikan) dijawab persis dengan `answer`, tanpa model. Berlaku seketika.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "question",
+                  "answer"
+                ],
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "answer": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tersimpan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "answer": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/corrections/{id}": {
+      "delete": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Hapus koreksi",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Terhapus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/trainer/unanswered": {
+      "get": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Pertanyaan yang belum terjawab",
+        "description": "Hingga 500 pertanyaan pelanggan terakhir, disimpan di disk. Matikan dengan `FSA_UNANSWERED_ENABLED=false`.",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "questions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Pelatih"
+        ],
+        "summary": "Kosongkan daftarnya",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dikosongkan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cleared": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/speech/transcribe": {
+      "post": {
+        "tags": ["Transkripsi"],
+        "summary": "Ubah rekaman WAV menjadi teks",
+        "security": [{ "ApiKey": [] }],
+        "parameters": [
+          {
+            "name": "X-Tenant",
+            "in": "header",
+            "required": false,
+            "description": "Penanda tenant untuk log dan rate limit.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["audio"],
+                "properties": {
+                  "audio": { "type": "string", "format": "binary", "description": "Berkas WAV (PCM 8/16/24/32-bit atau float)." },
+                  "language": { "type": "string", "description": "Kode bahasa, misalnya `id` atau `en`. Kosong: pakai bahasa bawaan server atau deteksi otomatis." },
+                  "include_segments": { "type": "boolean", "default": false, "description": "Sertakan potongan teks beserta waktunya." }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Hasil transkripsi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transcript" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "422": { "description": "Isian form atau audio tidak sah" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" },
+          "504": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/speech/capabilities": {
+      "get": {
+        "tags": ["Status"],
+        "summary": "Batas ukuran, durasi, dan bahasa yang diterima",
+        "security": [{ "ApiKey": [] }],
+        "responses": {
+          "200": { "description": "Kemampuan layanan", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/speech/ready": {
+      "get": {
+        "tags": ["Status"],
+        "summary": "Apakah mesin transkripsi sudah siap",
+        "responses": {
+          "200": { "description": "Siap", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Readiness" } } } },
+          "503": { "description": "Belum siap; `stt.reason` menjelaskan sebabnya", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Readiness" } } } }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": ["Status"],
+        "summary": "Apakah proses layanan hidup",
+        "responses": {
+          "200": { "description": "Hidup", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } } }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKey": { "type": "apiKey", "in": "header", "name": "X-API-Key" }
+    },
+    "responses": {
+      "Error": { "description": "Ditolak", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    },
+    "schemas": {
+      "ChatAnswer": {
+        "type": "object",
+        "properties": {
+          "answer": { "type": "string" },
+          "found": { "type": "boolean", "description": "`false`: informasinya tidak ada di basis pengetahuan." },
+          "session_id": { "type": "string" },
+          "sources": { "type": "array", "items": { "$ref": "#/components/schemas/ChatSource" } },
+          "transcript": { "type": "string", "description": "Hanya bila bertanya lewat `audio`." },
+          "audio": { "type": "object", "description": "Hanya bila `speak: true`.", "properties": { "mime": { "type": "string" }, "base64": { "type": "string" } } },
+          "audio_error": { "type": "string", "description": "Jawaban jadi, tetapi suaranya gagal." }
+        }
+      },
+      "ChatSource": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "source": { "type": "string", "example": "pengiriman.md" },
+          "chunk": { "type": "integer" },
+          "score": { "type": "number", "example": 0.87 }
+        }
+      },
+      "Question": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "document_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "cs",
+              "pelatihan",
+              "panduan"
+            ]
+          },
+          "question": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string",
+            "nullable": true
+          },
+          "approved": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Document": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "source": { "type": "string" },
+          "category": { "type": "string", "enum": ["cs", "pelatihan", "panduan"] },
+          "words": { "type": "integer" },
+          "chunks": { "type": "integer" },
+          "created_at": { "type": "integer", "description": "Detik sejak 1970 (UTC)." }
+        }
+      },
+      "Documents": {
+        "type": "object",
+        "properties": {
+          "documents": { "type": "array", "items": { "$ref": "#/components/schemas/Document" } },
+          "total": { "type": "integer" }
+        }
+      },
+      "Segment": {
+        "type": "object",
+        "properties": {
+          "start": { "type": "number", "example": 0.0 },
+          "end": { "type": "number", "example": 2.4 },
+          "text": { "type": "string", "example": "selamat pagi" }
+        }
+      },
+      "Transcript": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "example": "selamat pagi" },
+          "duration_seconds": { "type": "number", "example": 2.4 },
+          "language": { "type": "string", "nullable": true, "example": "id" },
+          "language_probability": { "type": "number", "nullable": true },
+          "segments": { "type": "array", "items": { "$ref": "#/components/schemas/Segment" } },
+          "processing_ms": { "type": "integer", "example": 850 }
+        }
+      },
+      "Readiness": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["ready", "not_ready"] },
+          "stt": { "type": "object" },
+          "tts": { "type": "object" }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "example": "ok" },
+          "version": { "type": "string" },
+          "model": { "type": "string" },
+          "model_loaded": { "type": "boolean" }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string", "example": "unauthorized" },
+              "message": { "type": "string" },
+              "details": { "type": "object" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

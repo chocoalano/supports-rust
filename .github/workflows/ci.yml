@@ -16,6 +16,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: never
+  # Bukan rahasia: hanya membuka panel uji yang dibuat dan dibuang oleh CI.
+  ESAS_PASSWORD: password-uji-ci
   RETENTION_DAYS: ${{ startsWith(github.ref, 'refs/tags/') && 90 || 14 }}
 
 jobs:
@@ -31,7 +33,11 @@ jobs:
             target
           key: lint-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
       - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1 | tee clippy.log || {
+            echo "::error title=Clippy gagal::$(grep -E -A3 '^(error|warning)' clippy.log | head -n 30 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
       - run: python3 -m py_compile scripts/*.py
 
   # Satu paket model untuk seluruh target, sehingga checksum-nya sama di semua bukti.
@@ -65,7 +71,8 @@ jobs:
           - { runner: macos-15-intel, target: x86_64-apple-darwin }
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    # Model bahasa ikut di paket dan benar-benar dijalankan, jadi perlu waktu lebih.
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -104,14 +111,18 @@ jobs:
       - name: Build
         id: build
         run: |
-          cargo build --release --locked --target ${{ matrix.target }} 2>&1 | tee build.log || {
+          cargo build --release --locked --target ${{ matrix.target }} -p esas-supports-rust -p esas-panel 2>&1 | tee build.log || {
             echo "::error title=Build gagal::$(grep -iE 'error' build.log | head -n 25 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
             exit 1
           }
       - name: Unit, kontrak, dan CLI
         id: test
-        run: cargo test --release --locked --target ${{ matrix.target }}
-      - name: Inferensi nyata (VAD + Whisper)
+        run: |
+          cargo test --release --locked --target ${{ matrix.target }} --workspace 2>&1 | tee test.log || {
+            echo "::error title=Uji gagal::$(grep -E 'FAILED|panicked|^error|left:|right:' test.log | head -n 30 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
+      - name: Inferensi nyata (VAD, Whisper, embedding)
         id: native
         # Kegagalan juga ditulis sebagai anotasi supaya terbaca tanpa membuka log.
         run: |
@@ -147,6 +158,75 @@ jobs:
             python scripts/smoke.py --archive "$archive" --models "$models" --offline --report "$report"
           fi
 
+      # Installer memuat model sendiri; salinan paket model tidak dibutuhkan lagi.
+      - name: Kosongkan ruang disk
+        run: rm -rf models-package dist/staging
+
+      - name: Prasyarat installer Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile vc_redist.x64.exe
+          $signature = Get-AuthenticodeSignature vc_redist.x64.exe
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw "tanda tangan vc_redist tidak sah: $($signature.Status)"
+          }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Installer
+        id: installer
+        run: |
+          extra=()
+          if [ "$RUNNER_OS" = Windows ]; then extra=(--vc-redist vc_redist.x64.exe); fi
+          python scripts/package.py installer --target ${{ matrix.target }} "${extra[@]+"${extra[@]}"}"
+      # Dibangun sesudah installer jadi: panel yang dirilis tetap memakai hash asli.
+      # Password asli tidak ada di repositori, sehingga alur Start/Stop diuji dengan panel ini.
+      - name: Panel ber-password uji
+        run: |
+          exe=""
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          built="target/${{ matrix.target }}/release/esas-panel$exe"
+          hash=$(printf '%s\n' "$ESAS_PASSWORD" | env -u ESAS_PASSWORD "$built" hash)
+          ESAS_PASSWORD_HASH="$hash" cargo build --release --locked --target ${{ matrix.target }} -p esas-panel
+          mkdir -p ci-panel
+          cp "$built" "ci-panel/esas-panel-uji$exe"
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
+        with:
+          name: panel-uji-linux
+          path: ci-panel/
+          retention-days: 1
+      - name: Pasang, jalankan, hapus (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\*-setup.exe).FullName
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log'
+          if ($p.ExitCode -ne 0) { Write-Output "::error title=Installer gagal::exit $($p.ExitCode)"; exit 1 }
+          $app = "$env:ProgramFiles\ESAS Supports"
+          Copy-Item ci-panel\esas-panel-uji.exe $app
+          python scripts/check_install.py --panel "$app\esas-panel.exe" --control "$app\esas-panel-uji.exe" --config "$app\esas.env" --window
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Remove-Item "$app\esas-panel-uji.exe"
+          Start-Process -Wait -FilePath "$app\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          Start-Sleep -Seconds 10
+          sc.exe query ESASSupports | Out-Null
+          if ($LASTEXITCODE -ne 1060) { Write-Output "::error title=Uninstall::layanan masih terdaftar"; exit 1 }
+          exit 0
+      - name: Pasang, jalankan, hapus (Linux)
+        if: runner.os == 'Linux'
+        run: bash scripts/check_deb.sh dist ci-panel/esas-panel-uji
+      - name: Pasang, jalankan (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/dmg" dist/*.dmg
+          mkdir -p "$RUNNER_TEMP/Aplikasi Saya"
+          cp -R "$RUNNER_TEMP/dmg/ESAS Supports.app" "$RUNNER_TEMP/Aplikasi Saya/"
+          hdiutil detach -quiet "$RUNNER_TEMP/dmg"
+          export ESAS_HOME="$RUNNER_TEMP/data esas"
+          programs="$RUNNER_TEMP/Aplikasi Saya/ESAS Supports.app/Contents/MacOS"
+          cp ci-panel/esas-panel-uji "$programs/"
+          python scripts/check_install.py --panel "$programs/esas-panel" --control "$programs/esas-panel-uji" --config "$ESAS_HOME/esas.env" --window
+
       - name: Ringkasan
         if: always()
         run: |
@@ -154,9 +234,9 @@ jobs:
             echo "### ${{ matrix.target }} (${{ matrix.runner }})"
             echo "Commit \`$GITHUB_SHA\` - [log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
             echo
-            echo "| Build | Test | Inferensi | Paket | Smoke |"
-            echo "|---|---|---|---|---|"
-            echo "| ${{ steps.build.outcome }} | ${{ steps.test.outcome }} | ${{ steps.native.outcome }} | ${{ steps.package.outcome }} | ${{ steps.smoke.outcome }} |"
+            echo "| Build | Test | Inferensi | Paket | Smoke | Installer |"
+            echo "|---|---|---|---|---|---|"
+            echo "| ${{ steps.build.outcome }} | ${{ steps.test.outcome }} | ${{ steps.native.outcome }} | ${{ steps.package.outcome }} | ${{ steps.smoke.outcome }} | ${{ steps.installer.outcome }} |"
             echo
             cat dist/SHA256SUMS 2>/dev/null | sed 's/^/    /' || true
             echo "Durasi job: $(( ($(date +%s) - STARTED) / 60 )) menit (menit runner mengikuti tarif akun)."
@@ -168,6 +248,9 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.dmg
+            dist/*.deb
+            dist/*-setup.exe
             dist/*.json
             dist/SHA256SUMS
           if-no-files-found: ignore
@@ -194,6 +277,14 @@ jobs:
           me=$(id -un)
           # Ubuntu 24.04 membatasi namespace tanpa privilese; `sudo unshare` tetap bisa.
           sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $me python3 scripts/smoke.py --archive '$archive' --models '$models' --offline"
+      - uses: actions/download-artifact@v8
+        with:
+          name: panel-uji-linux
+          path: ci-panel
+      - name: Pasang .deb di Ubuntu 24.04
+        run: |
+          chmod +x ci-panel/esas-panel-uji
+          bash scripts/check_deb.sh service ci-panel/esas-panel-uji
 
   # Satu bundel kandidat rilis: empat arsip, model, SHA256SUMS gabungan, manifest, SBOM.
   # Bundel yang sama diterbitkan sebagai GitHub Release (pra-rilis) agar tautannya permanen.
@@ -211,9 +302,11 @@ jobs:
       - run: |
           mkdir candidate
           cat parts/*/SHA256SUMS | sort -k2 > candidate/SHA256SUMS
-          cp parts/*/esas-supports-rust-* parts/*/smoke-*.json candidate/
+          # `mv`, bukan `cp`: berkasnya besar dan disk runner terbatas.
+          mv parts/*/esas-supports[-_]* parts/*/smoke-*.json candidate/
           cd candidate && sha256sum -c SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" -eq 5
+          # 4 arsip, 4 installer, 1 model.
+          test "$(wc -l < SHA256SUMS)" -eq 9
           # Tag harus sama dengan versi paket (Cargo.toml).
           test -f "esas-supports-rust-models-${GITHUB_REF_NAME#v}.tar.gz"
       - uses: actions/upload-artifact@v7

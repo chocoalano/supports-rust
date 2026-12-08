@@ -233,3 +233,176 @@ fn without_models_the_service_is_live_but_not_ready() {
     }
     assert_eq!(get(&address, "/api/v1/health").unwrap().0, 200);
 }
+
+fn free_address() -> String {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .to_string()
+}
+
+fn wait_in_file(path: &Path, needle: &str) -> String {
+    let started = Instant::now();
+    loop {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        if text.contains(needle) {
+            return text;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "tidak ada '{needle}' di log: {text}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_log_file_keeps_what_a_background_service_would_lose() {
+    let (_temp, dir) = workdir();
+    let log = dir.join("log baru").join("layanan.log");
+    let address = free_address();
+    let serve = |address: &str| {
+        let mut c = command(&dir);
+        c.arg("serve")
+            .env("FSA_LISTEN_ADDR", address)
+            .env("FSA_LOG_FILE", &log)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        c
+    };
+    let _first = Server(serve(&address).spawn().unwrap());
+    wait_in_file(&log, "listening");
+
+    // Port sudah dipakai: sebabnya harus tercatat, dan log lama tidak ditimpa.
+    let (code, _, _) = run(&mut serve(&address));
+    assert_eq!(code, 3);
+    let text = wait_in_file(&log, &address);
+    assert!(text.contains("tidak bisa memakai alamat"), "{text}");
+    assert!(text.contains("listening"), "{text}");
+}
+
+#[test]
+fn an_oversized_log_file_is_set_aside_at_start() {
+    let (_temp, dir) = workdir();
+    let log = dir.join("layanan.log");
+    std::fs::write(&log, vec![b'x'; 11 * 1024 * 1024]).unwrap();
+    let server = Server(
+        command(&dir)
+            .arg("serve")
+            .env("FSA_LISTEN_ADDR", free_address())
+            .env("FSA_LOG_FILE", &log)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let text = wait_in_file(&log, "listening");
+    drop(server);
+    assert!(text.len() < 100_000);
+    assert!(std::fs::metadata(dir.join("layanan.log.1")).unwrap().len() > 10 * 1024 * 1024);
+}
+
+#[test]
+fn a_service_with_a_log_file_records_its_cpu_and_ram_beside_it() {
+    let (_temp, dir) = workdir();
+    let log = dir.join("log").join("layanan.log");
+    let server = Server(
+        command(&dir)
+            .arg("serve")
+            .env("FSA_LISTEN_ADDR", free_address())
+            .env("FSA_LOG_FILE", &log)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    // Baris judul lalu sampel pertama, yang diambil beberapa detik setelah start.
+    let usage = dir.join("log").join("penggunaan.csv");
+    let text = wait_in_file(&usage, "Z,");
+    drop(server);
+    let samples = esas_supports_rust::usage::read_since(&usage, 0);
+    assert!(!samples.is_empty(), "{text}");
+    assert!(samples[0].service_mb > 0 && samples[0].total_mb > samples[0].service_mb);
+}
+
+#[test]
+fn a_chatbot_without_its_models_says_why_and_leaves_speech_alone() {
+    let (_t, dir) = workdir();
+    fake_models(&dir);
+    let (_, report) = doctor(&dir);
+    assert_eq!(report["models"]["ok"], true, "{report}");
+    assert_eq!(report["chat"]["ok"], false, "{report}");
+    assert_eq!(report["chat"]["reason"], "model_incompatible");
+    let (_, stdout, _) = run(command(&dir)
+        .args(["doctor", "--json"])
+        .env("FSA_CHAT_ENABLED", "false"));
+    let off: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(off["chat"]["ok"], true, "{off}");
+
+    let address = free_address();
+    let _server = Server(
+        command(&dir)
+            .arg("serve")
+            .env("FSA_LISTEN_ADDR", &address)
+            .env("FSA_DEBUG", "true")
+            .env("FSA_KB_DIR", dir.join("kb"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let started = Instant::now();
+    loop {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "alasan chatbot tidak pernah muncul"
+        );
+        if let Some((503, body)) = get(&address, "/api/v1/kb/list")
+            && body.contains("model_incompatible")
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_voice_without_its_models_says_why_and_leaves_recognition_alone() {
+    let (_t, dir) = workdir();
+    fake_models(&dir);
+    let (_, report) = doctor(&dir);
+    assert_eq!(report["models"]["ok"], true, "{report}");
+    assert_eq!(report["tts"]["ok"], false, "{report}");
+    assert_eq!(report["tts"]["reason"], "model_incompatible");
+    let (_, stdout, _) = run(command(&dir)
+        .args(["doctor", "--json"])
+        .env("FSA_TTS_ENABLED", "false"));
+    let off: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(off["tts"]["ok"], true, "{off}");
+
+    let address = free_address();
+    let _server = Server(
+        command(&dir)
+            .arg("serve")
+            .env("FSA_LISTEN_ADDR", &address)
+            .env("FSA_CHAT_ENABLED", "false")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let started = Instant::now();
+    loop {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "alasan suara tidak pernah muncul"
+        );
+        if let Some((_, body)) = get(&address, "/api/v1/speech/ready")
+            && body.contains(r#""reason":"model_incompatible""#)
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

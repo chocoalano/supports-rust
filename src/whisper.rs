@@ -62,7 +62,7 @@ impl WhisperEngine {
     pub fn open(
         settings: &Settings,
         models: &Verified,
-        runtime: Environment,
+        runtime: Arc<Environment>,
     ) -> Result<WhisperEngine, LoadError> {
         let vad = SileroVad::load(runtime, &models.vad_path)
             .map_err(load_error("engine_failed_to_load"))?;

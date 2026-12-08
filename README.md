@@ -1,12 +1,65 @@
 # ESAS Supports (Rust)
 
-Layanan transkripsi lokal berbasis CPU: Rust (API, konfigurasi, observabilitas) +
-`whisper.cpp` (transkripsi) + Silero VAD lewat ONNX Runtime. Lihat [PRD.md](PRD.md).
+Layanan transkripsi, text-to-speech, chatbot customer service, dan pelatih karyawan, lokal
+berbasis CPU: Rust (API,
+konfigurasi, observabilitas) + `whisper.cpp` (transkripsi) + Silero VAD lewat ONNX Runtime.
+Chatbot (RAG) memakai embedding `multilingual-e5-small` lewat `fastembed` dan model bahasa
+Qwen3.5-2B yang dijalankan `llama-server` (llama.cpp) di loopback. Suara dibuat Supertonic 3
+(ONNX) dan dikirim sebagai MP3 (LAME). Lihat [PRD.md](PRD.md).
 
-Menerima **WAV** saja. Kontrak mengikuti layanan lama; perbedaannya ada di
+Transkripsi menerima **WAV** saja. Kontrak STT mengikuti layanan lama; perbedaannya ada di
 [docs/kontrak.md](docs/kontrak.md).
 
 Panduan operator (ikut di dalam paket): [packaging/BACA-DULU.md](packaging/BACA-DULU.md).
+
+## Memakai
+
+Pasang installer dari halaman Releases (`.exe`, `.dmg`, atau `.deb`), buka **ESAS Supports**,
+tekan **Start** dan masukkan password, lalu **Buka Swagger** (`http://127.0.0.1:8002/docs/`).
+Model sudah termasuk, API key dibuat otomatis (tab **Akses**).
+
+| Sistem | Layanan berjalan sebagai | Konfigurasi `esas.env` |
+|---|---|---|
+| Windows | Windows Service `ESASSupports` (akun LocalService) | `C:\Program Files\ESAS Supports\` |
+| macOS | LaunchAgent `com.esas.supports` | `~/Library/Application Support/ESAS Supports/` |
+| Linux | unit systemd pengguna `esas-supports` | `~/.config/esas-supports/` |
+
+Tanpa layar (server): `esas-panel start | stop | restart | status`. Di Linux, jalankan
+`loginctl enable-linger <pengguna>` agar layanan tetap hidup tanpa sesi login.
+
+### Chatbot dan basis pengetahuan
+
+Tab **Pengetahuan** mengunggah banyak berkas `.md`/`.txt` sekaligus, menampilkan daftar, dan
+menghapus dokumen. API-nya: `POST /api/v1/kb/ingest`, `GET /api/v1/kb/list`,
+`DELETE /api/v1/kb/{id}`, `POST /api/v1/chat`. Cara pakai dan batasnya ada di
+[packaging/BACA-DULU.md](packaging/BACA-DULU.md#chatbot-customer-service).
+
+### Suara dan pelatih
+
+`POST /api/v1/speech/synthesize` untuk text-to-speech; semua percakapan menerima rekaman WAV
+dan bisa menjawab dengan suara. Pelatih di `/api/v1/trainer`: tanya materi, panduan aplikasi,
+kuis, latihan menjadi CS, koreksi chatbot, dan pertanyaan yang belum terjawab. Cara pakai:
+[packaging/BACA-DULU.md](packaging/BACA-DULU.md#pelatih).
+
+### Pemakaian CPU dan RAM
+
+Selama berjalan, layanan mencatat CPU dan RAM tiap 2 detik ke `penggunaan.csv` di folder
+log (riwayat lebih dari 24 jam; berkas lama menjadi `penggunaan.csv.1`). Tab **Ringkasan**
+menampilkannya sebagai angka (sekarang, rata-rata, puncak), grafik 5 menit / 1 jam / 24 jam,
+atau tabel. CPU dihitung dari seluruh inti komputer (0-100 %).
+
+### Password Start, Stop, dan Restart
+
+Jendela dan perintah `esas-panel start | stop | restart` meminta password. Di terminal
+password diketik tersembunyi; untuk skrip, isi `ESAS_PASSWORD` atau kirim lewat masukan.
+Yang tersimpan di kode hanya hash Argon2id ([panel/src/password.rs](panel/src/password.rs)).
+
+Untuk mengganti: jalankan `esas-panel hash`, tempel hasilnya ke `password.rs`, lalu bangun
+ulang. Jangan menulis password-nya di berkas mana pun dalam repositori ini.
+
+Batasnya: ini kunci pada jendela dan perintah `esas-panel`, bukan pengaman sistem operasi.
+Administrator (di macOS/Linux: pemilik akun) tetap bisa menghentikan layanan lewat pengelola
+layanan, dan menghapus aplikasi tidak meminta password.
 
 ## Membangun
 
@@ -14,8 +67,8 @@ Butuh: Rust (dikunci di `rust-toolchain.toml`), CMake, compiler C/C++, libclang,
 Di macOS, `python3` bawaan masih 3.9; ganti `python3` di bawah dengan misalnya `python3.12`.
 
 ```bash
-python3 scripts/fetch_assets.py runtime     # ONNX Runtime sesuai host -> vendor/
-python3 scripts/fetch_assets.py models      # Whisper small + Silero -> models/ (~490 MB)
+python3 scripts/fetch_assets.py runtime     # ONNX Runtime dan llama.cpp sesuai host -> vendor/
+python3 scripts/fetch_assets.py models      # Whisper, Silero, e5, Qwen, Supertonic -> models/ (~2,1 GB)
 cargo build --release --locked
 ```
 
@@ -29,15 +82,17 @@ Menjalankan dari folder sumber (runtime dan model ada di luar folder binary):
 FSA_API_KEYS=dev:rahasia \
 FSA_MODEL_DIR="$PWD/models" \
 FSA_ORT_LIBRARY="$PWD/vendor/onnxruntime/aarch64-apple-darwin/lib/libonnxruntime.dylib" \
+FSA_LLM_SERVER="$PWD/vendor/llama/aarch64-apple-darwin/llama-server" \
+FSA_KB_DIR="$PWD/target/kb" \
 cargo run --release -- serve
 ```
 
 ## Menguji
 
 ```bash
-cargo test                                                   # unit, kontrak HTTP, CLI
+cargo test --workspace                                       # unit, kontrak HTTP, CLI, panel
 cargo test --release --test native -- --ignored --test-threads=1   # model nyata
-cargo clippy --all-targets -- -D warnings && cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check
 ```
 
 ## Paket dan smoke test
@@ -46,7 +101,8 @@ cargo clippy --all-targets -- -D warnings && cargo fmt --check
 (contoh untuk Apple Silicon; triple host ada di `rustc -vV`):
 
 ```bash
-cargo build --release --locked --target aarch64-apple-darwin
+cargo build --release --locked --target aarch64-apple-darwin -p esas-supports-rust -p esas-panel
+python3 scripts/package.py installer    # .dmg / .deb / setup.exe, lengkap dengan model
 python3 scripts/package.py service      # dist/esas-supports-rust-<v>-<target>.tar.gz|zip
 python3 scripts/package.py models       # dist/esas-supports-rust-models-<v>.tar.gz
 python3 scripts/smoke.py --archive dist/<arsip> --models dist/<arsip model> --offline
@@ -77,20 +133,27 @@ Release bertanda pra-rilis, dengan catatan dari
 
 | Modul | Tugas |
 |---|---|
-| `src/http/` | Rute, form, urutan penolakan, access log |
+| `src/http/` | Rute, form, urutan penolakan, access log, Swagger (`openapi.json`) |
+| `src/server.rs`, `src/winservice.rs` | Jalannya server; integrasi Windows Service |
+| `panel/` | Jendela kontrol, grafik pemakaian, kunci password, perintah `esas-panel` |
+| `src/monitor.rs`, `src/usage.rs` | Merekam CPU/RAM; format log pemakaian |
 | `src/admission.rs`, `src/auth.rs` | Slot dan antrean; API key dan rate limit |
 | `src/audio.rs` | WAV -> mono 16 kHz |
 | `src/vad.rs`, `src/segmentation.rs` | Silero VAD dan potongan ucapan |
 | `src/whisper.rs`, `src/engine.rs` | Mesin transkripsi dan batasnya |
+| `src/rag/` | Chatbot: potongan teks, embedding, penyimpanan vektor, riwayat, `llama-server` |
+| `src/tts/` | Teks yang diucapkan, mesin suara, MP3 |
+| `src/trainer/` | Koreksi, pertanyaan gagal, panduan, bank soal, kuis, latihan CS |
 | `src/manifest.rs`, `src/doctor.rs`, `src/config.rs` | Verifikasi model, diagnosa, konfigurasi |
 
 ## Versi yang dikunci
 
-Rust 1.100.1, `Cargo.lock`, `ort` 2.0.0-rc.15 (`api-23`), ONNX Runtime 1.23.2, `whisper-rs`
-0.16.0, model dan checksum di [deps/assets.lock.json](deps/assets.lock.json). Flag CPU di
+Rust 1.100.1, `Cargo.lock`, `ort` 2.0.0-rc.11, `fastembed` 5.13.0, ONNX Runtime 1.23.2,
+`whisper-rs` 0.16.0, llama.cpp b13070, model dan checksum di [deps/assets.lock.json](deps/assets.lock.json). Flag CPU di
 [.cargo/config.toml](.cargo/config.toml).
 
 **Mac Intel:** Microsoft berhenti menyediakan binary macOS x86_64 sejak ONNX Runtime 1.24.
 Alih-alih membangun dari source (PRD 5.1), seluruh target memakai 1.23.2 yang masih punya
 binary resmi untuk keempatnya. Konsekuensinya: jalur ini tidak menerima pembaruan runtime;
-bila 1.23.2 harus diganti, Mac Intel kembali membutuhkan build dari source.
+bila 1.23.2 harus diganti, Mac Intel kembali membutuhkan build dari source. Karena itu pula
+`fastembed` dan `ort` dikunci: versi yang lebih baru meminta ONNX Runtime 1.24.

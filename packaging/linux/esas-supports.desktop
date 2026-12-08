@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ESAS Supports
+Comment=Transkripsi suara lokal
+Exec=/opt/esas-supports/esas-panel
+Icon=audio-input-microphone
+Terminal=false
+Categories=Utility;

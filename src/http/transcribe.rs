@@ -30,7 +30,7 @@ pub fn body_limit(settings: &Settings) -> u64 {
 /// menerima jawabannya dan bukan koneksi putus.
 const MAX_DRAIN: usize = 128 << 20;
 
-async fn drain(headers: &HeaderMap, body: Body) {
+pub(super) async fn drain(headers: &HeaderMap, body: Body) {
     // `Expect: 100-continue`: belum ada yang dikirim, membaca justru memintanya.
     if headers.contains_key(header::EXPECT) {
         return;
@@ -104,7 +104,10 @@ fn ensure_allowed(settings: &Settings, language: &str) -> Result<(), ApiError> {
 }
 
 /// `None` berarti dideteksi.
-fn requested_language(settings: &Settings, sent: &str) -> Result<Option<String>, ApiError> {
+pub(super) fn requested_language(
+    settings: &Settings,
+    sent: &str,
+) -> Result<Option<String>, ApiError> {
     if !sent.is_empty() && !is_language_code(sent) {
         return Err(ApiError::new(
             422,
@@ -130,7 +133,7 @@ fn requested_language(settings: &Settings, sent: &str) -> Result<Option<String>,
     Ok(language)
 }
 
-fn check_upload(settings: &Settings, upload: &Upload) -> Result<(), ApiError> {
+pub(super) fn check_upload(settings: &Settings, upload: &Upload) -> Result<(), ApiError> {
     let content_type = upload
         .content_type
         .as_deref()
@@ -172,7 +175,7 @@ fn check_upload(settings: &Settings, upload: &Upload) -> Result<(), ApiError> {
 
 /// Dekode dan inferensi di thread sendiri. Slot dan file sementara ikut dipindahkan ke
 /// sana: keduanya baru dilepas setelah kerja native benar-benar berakhir.
-async fn recognize(
+pub(super) async fn recognize(
     state: &Arc<AppState>,
     upload: Upload,
     language: Option<String>,

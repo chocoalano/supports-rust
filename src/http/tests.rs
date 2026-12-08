@@ -18,6 +18,13 @@ use crate::config::Settings;
 use crate::engine::{Engine, EngineError, Recognition, Segment};
 use crate::testutil::{sine, wav16};
 
+mod chat;
+mod quiz;
+mod roleplay;
+mod trainer;
+mod tts;
+mod voice;
+
 #[derive(Default)]
 struct Fake {
     answer: Mutex<Recognition>,
@@ -412,7 +419,7 @@ async fn readiness_follows_the_engine() {
         body,
         json!({"status": "not_ready",
         "stt": {"enabled": true, "ready": false, "reason": "loading"},
-        "tts": {"enabled": false, "ready": false, "reason": "disabled"}})
+        "tts": {"enabled": true, "ready": false, "reason": "loading"}})
     );
     assert_eq!(call(&s, get("/api/v1/health", None)).await.0, 200);
     let (status, body) = call(&s, audio_request(&[])).await;
@@ -451,8 +458,8 @@ async fn disabled_speech_to_text() {
 }
 
 #[tokio::test]
-async fn capabilities_report_the_limits_and_that_tts_is_not_here() {
-    let s = service(&[]);
+async fn capabilities_report_the_limits_and_a_switched_off_tts() {
+    let s = service(&[("FSA_TTS_ENABLED", "false")]);
     assert_eq!(
         call(&s, get("/api/v1/speech/capabilities", None)).await.0,
         401
@@ -559,4 +566,85 @@ async fn a_client_that_leaves_cancels_its_job() {
     until("file sementara dibersihkan", || temp_files(&s) == 0).await;
     s.engine.block.store(false, Ordering::SeqCst);
     assert_eq!(call(&s, audio_request(&[])).await.0, 200);
+}
+
+async fn text_of(s: &Service, path: &str) -> (u16, String) {
+    let response = s.app.clone().oneshot(get(path, None)).await.unwrap();
+    let status = response.status().as_u16();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[tokio::test]
+async fn swagger_documents_the_api_without_needing_the_internet() {
+    let s = service(&[]);
+    let (status, spec) = call(&s, get("/openapi.json", None)).await;
+    assert_eq!(status, 200);
+    assert_eq!(spec["info"]["version"], env!("CARGO_PKG_VERSION"));
+    for path in [
+        "health",
+        "speech/ready",
+        "speech/capabilities",
+        "speech/transcribe",
+    ] {
+        assert!(
+            spec["paths"][format!("/api/v1/{path}")].is_object(),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        spec["components"]["securitySchemes"]["ApiKey"]["name"],
+        "X-API-Key"
+    );
+
+    let (status, page) = text_of(&s, "/docs/").await;
+    assert_eq!(status, 200);
+    assert!(page.contains("swagger-ui"));
+    let (_, setup) = text_of(&s, "/docs/swagger-initializer.js").await;
+    assert!(setup.contains("/openapi.json"), "{setup}");
+    // Validator bawaan Swagger UI menghubungi server di internet.
+    assert!(setup.contains(r#""validatorUrl": "none""#), "{setup}");
+    for asset in ["swagger-ui-bundle.js", "swagger-ui.css"] {
+        assert_eq!(
+            text_of(&s, &format!("/docs/{asset}")).await.0,
+            200,
+            "{asset}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn documented_paths_follow_the_configured_prefix() {
+    let s = service(&[("FSA_API_PREFIX", "/v9")]);
+    let (_, spec) = call(&s, get("/openapi.json", None)).await;
+    let paths: Vec<&String> = spec["paths"].as_object().unwrap().keys().collect();
+    assert!(!paths.is_empty());
+    assert!(paths.iter().all(|p| p.starts_with("/v9/")), "{paths:?}");
+}
+
+fn keys(value: &Value) -> Vec<String> {
+    let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    keys
+}
+
+#[tokio::test]
+async fn documented_shapes_match_real_answers() {
+    let s = service(&[]);
+    let (_, spec) = call(&s, get("/openapi.json", None)).await;
+    let schema = |name: &str| keys(&spec["components"]["schemas"][name]["properties"]);
+    let (_, transcript) = call(&s, audio_request(&[("include_segments", "true")])).await;
+    assert_eq!(schema("Transcript"), keys(&transcript));
+    assert_eq!(schema("Segment"), keys(&transcript["segments"][0]));
+    let (_, ready) = call(&s, get("/api/v1/speech/ready", None)).await;
+    assert_eq!(schema("Readiness"), keys(&ready));
+    let (_, health) = call(&s, get("/api/v1/health", None)).await;
+    assert_eq!(schema("Health"), keys(&health));
+}
+
+#[tokio::test]
+async fn documentation_can_be_turned_off() {
+    let s = service(&[("FSA_DOCS_ENABLED", "false")]);
+    assert_eq!(text_of(&s, "/docs/").await.0, 404);
+    assert_eq!(text_of(&s, "/openapi.json").await.0, 404);
 }

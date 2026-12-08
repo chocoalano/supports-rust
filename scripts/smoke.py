@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test dari arsip yang diekstrak: --version, doctor, readiness, transkripsi nyata.
+"""Smoke test dari arsip yang diekstrak: --version, doctor, readiness, transkripsi, chatbot, suara, dan kuis nyata.
 
 Arsip diekstrak ke folder berisi spasi dan karakter Unicode, dan layanan dijalankan dari
 direktori kerja lain.
@@ -68,11 +68,11 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def request(url: str, data: bytes | None = None, headers: dict | None = None) -> tuple[int, dict]:
+def request(url: str, data: bytes | None = None, headers: dict | None = None, method: str | None = None) -> tuple[int, dict]:
     # Tanpa proxy: hanya loopback.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(urllib.request.Request(url, data=data, headers=headers or {}), timeout=600) as r:
+        with opener.open(urllib.request.Request(url, data=data, headers=headers or {}, method=method), timeout=600) as r:
             return r.status, json.load(r)
     except urllib.error.HTTPError as e:
         return e.code, json.load(e)
@@ -84,6 +84,101 @@ def multipart(path: Path, fields: dict) -> tuple[bytes, dict]:
     parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="audio"; filename="{path.name}"\r\nContent-Type: audio/wav\r\n\r\n'.encode())
     parts += [path.read_bytes(), f"\r\n--{boundary}--\r\n".encode()]
     return b"".join(parts), {"Content-Type": f"multipart/form-data; boundary={boundary}", "X-API-Key": KEY}
+
+
+def chatbot(base: str, key: str) -> dict:
+    """Unggah dokumen, tanya hal yang ada dan tidak ada di dalamnya, lalu hapus dokumennya."""
+    auth = {"X-API-Key": key}
+    deadline = time.monotonic() + 300
+    while True:
+        status, listed = request(f"{base}/kb/list", headers=auth)
+        if status == 200:
+            break
+        reason = listed.get("error", {}).get("details", {}).get("reason")
+        check(reason == "loading" and time.monotonic() < deadline, f"chatbot tidak siap: HTTP {status} {listed}")
+        time.sleep(0.5)
+
+    boundary = uuid.uuid4().hex
+    files = {
+        "pengembalian.md": "# Pengembalian dana\n\nPengembalian dana diproses paling lambat 7 hari kerja setelah barang kami terima.",
+        "jam-layanan.md": "# Jam layanan\n\nLayanan pelanggan buka Senin sampai Jumat pukul 08.00 sampai 17.00 WIB.",
+    }
+    body = "".join(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="{name}"\r\nContent-Type: text/markdown\r\n\r\n{text}\r\n'
+        for name, text in files.items()
+    )
+    status, stored = request(f"{base}/kb/ingest", f"{body}--{boundary}--\r\n".encode(), {**auth, "Content-Type": f"multipart/form-data; boundary={boundary}"})
+    check(status == 200 and len(stored["documents"]) == 2, f"ingest: HTTP {status} {stored}")
+
+    def ask(message: str) -> dict:
+        status, answer = request(f"{base}/chat", json.dumps({"message": message}).encode(), {**auth, "Content-Type": "application/json"})
+        check(status == 200, f"chat: HTTP {status} {answer}")
+        return answer
+
+    began = time.monotonic()
+    known = ask("Berapa lama pengembalian dana diproses?")
+    # Jawaban pertama termasuk waktu memuat model bahasa.
+    seconds = round(time.monotonic() - began, 2)
+    check(known["found"] and known["sources"][0]["source"] == "pengembalian.md", f"chat tidak memakai dokumen: {known}")
+    check("7" in known["answer"] or "tujuh" in known["answer"].lower(), f"jawaban tidak sesuai dokumen: {known['answer']}")
+    unknown = ask("Bagaimana cara menanam padi di sawah tadah hujan?")
+    check(not unknown["found"], f"pertanyaan di luar dokumen ikut dijawab: {unknown}")
+
+    for document in stored["documents"]:
+        status, answer = request(f"{base}/kb/{document['id']}", headers=auth, method="DELETE")
+        check(status == 200, f"hapus dokumen: HTTP {status} {answer}")
+    return {"first_answer_seconds": seconds, "answer": known["answer"], "not_found_answer": unknown["answer"]}
+
+
+def speech(base: str, key: str) -> dict:
+    """Teks menjadi MP3 dengan mesin suara asli."""
+    body = json.dumps({"text": "Paket Anda tiba pukul 14.00.", "voice": "id_female"}).encode()
+    headers = {"X-API-Key": key, "Content-Type": "application/json"}
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline = time.monotonic() + 300
+    while True:
+        began = time.monotonic()
+        try:
+            with opener.open(urllib.request.Request(f"{base}/speech/synthesize", data=body, headers=headers), timeout=600) as r:
+                kind, audio = r.headers["Content-Type"], r.read()
+                break
+        except urllib.error.HTTPError as e:
+            answer = json.load(e)
+            reason = answer.get("error", {}).get("details", {}).get("reason")
+            check(reason == "loading" and time.monotonic() < deadline, f"suara tidak siap: HTTP {e.code} {answer}")
+            time.sleep(0.5)
+    mp3 = audio[:3] == b"ID3" or (len(audio) > 2 and audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0)
+    check(kind == "audio/mpeg" and mp3 and len(audio) > 4000, f"bukan MP3: {kind}, {len(audio)} byte")
+    return {"seconds": round(time.monotonic() - began, 2), "bytes": len(audio)}
+
+
+def quiz(base: str, key: str) -> dict:
+    """Dua soal: satu dinilai tanpa model, satu oleh model bahasa asli dengan keluaran terstruktur."""
+    headers = {"X-API-Key": key, "Content-Type": "application/json"}
+
+    def post(path: str, body: dict) -> dict:
+        status, answer = request(f"{base}/{path}", json.dumps(body).encode(), headers)
+        check(status == 200, f"{path}: HTTP {status} {answer}")
+        return answer
+
+    answers = {"Berapa lama pengembalian dana diproses?": ("7 hari kerja", "7 hari kerja"), "Boleh retur tanpa nota?": ("Tidak boleh.", "dilarang")}
+    written = [post("trainer/questions", {"question": q, "answer": a}) for q, (a, _) in answers.items()]
+    current = post("trainer/quiz", {})
+    session = current["session_id"]
+    verdicts = {}
+    while True:
+        question = current["question"]
+        marked = post(f"trainer/quiz/{session}/answer", {"message": answers[question][1]})
+        check(isinstance(marked["correct"], bool), f"kuis tanpa nilai: {marked}")
+        verdicts[question] = marked["correct"]
+        if marked["done"]:
+            break
+        current = marked
+    check(len(verdicts) == 2 and verdicts["Berapa lama pengembalian dana diproses?"], f"nilai kuis salah: {verdicts}")
+    for question in written:
+        status, answer = request(f"{base}/trainer/questions/{question['id']}", headers={"X-API-Key": key}, method="DELETE")
+        check(status == 200, f"hapus soal: HTTP {status} {answer}")
+    return verdicts
 
 
 def outbound_is_blocked() -> bool:
@@ -115,7 +210,7 @@ def reaches_network(curl: Path) -> bool:
     return subprocess.run([str(curl), "--silent", "--max-time", "5", "--output", os.devnull, "http://1.1.1.1/"], capture_output=True).returncode == 0
 
 
-def block_on_windows(rule: str, exe: Path, probe: Path) -> None:
+def block_on_windows(rule: str, programs: list[Path], probe: Path) -> None:
     """Blokir koneksi keluar layanan, setelah terbukti aturan semacam itu benar berlaku."""
     disabled = powershell("(Get-NetFirewallProfile | Where-Object { -not $_.Enabled } | Measure-Object).Count")
     check(disabled == "0", "Windows Firewall mati di sebagian profil: aturan blokir tidak akan berlaku")
@@ -123,7 +218,8 @@ def block_on_windows(rule: str, exe: Path, probe: Path) -> None:
     check(reaches_network(probe), "kontrol gagal: jaringan tidak bisa diakses, pemblokiran tidak bisa dibuktikan")
     block_outbound(f"{rule}-uji", probe)
     check(not reaches_network(probe), "aturan firewall tidak memblokir jaringan")
-    block_outbound(rule, exe)
+    for program in programs:
+        block_outbound(rule, program)
 
 
 def annotate(message: str) -> None:
@@ -162,13 +258,14 @@ def main() -> None:
                 check(probe.returncode == 3, "sandbox tidak memblokir jaringan")
             elif os.name == "nt":
                 firewall = f"esas-smoke-{uuid.uuid4().hex[:8]}"
-                block_on_windows(firewall, exe, place / "uji-jaringan.exe")
+                block_on_windows(firewall, [exe, package / "llama" / "llama-server.exe"], place / "uji-jaringan.exe")
             else:
                 check(outbound_is_blocked(), "jalankan di dalam `unshare -n`: jaringan keluar masih terbuka")
 
         env = {k: v for k, v in os.environ.items() if not k.startswith("FSA_")}
         port = free_port()
-        env.update(FSA_API_KEYS=f"smoke:{KEY}", FSA_LISTEN_ADDR=f"127.0.0.1:{port}", FSA_STT_ALLOWED_LANGUAGES="id,en")
+        env.update(FSA_API_KEYS=f"smoke:{KEY}", FSA_LISTEN_ADDR=f"127.0.0.1:{port}", FSA_STT_ALLOWED_LANGUAGES="id,en",
+                   FSA_KB_DIR=str(work / "basis pengetahuan"))
 
         def command(*arguments: str) -> subprocess.CompletedProcess:
             return subprocess.run(prefix + [str(exe), *arguments], capture_output=True, text=True, encoding="utf-8", env=env, cwd=elsewhere, timeout=600)
@@ -210,12 +307,16 @@ def main() -> None:
             check(answer["segments"] and answer["segments"][-1]["end"] <= answer["duration_seconds"] + 0.001, f"{name}: segmen tidak sah")
             transcripts[name] = {"seconds": round(time.monotonic() - began, 2), "audio_seconds": answer["duration_seconds"]}
         report["steps"]["transcriptions"] = transcripts
+        report["steps"]["chatbot"] = chatbot(base, KEY)
+        report["steps"]["speech"] = speech(base, KEY)
+        report["steps"]["quiz"] = quiz(base, KEY)
 
         log.flush()
         log.seek(0)
         written = log.read().lower()
         for _, (_, words) in CASES.items():
             check(not all(w in written for w in words), "log memuat transkrip")
+        check("tadah hujan" not in written, "log memuat pertanyaan pelanggan")
         report["result"] = "lulus"
     except BaseException as e:
         report["result"] = "gagal"

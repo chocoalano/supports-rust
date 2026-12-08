@@ -151,8 +151,47 @@ fn check_whisper_header(path: &Path) -> Result<(), ModelError> {
     Ok(())
 }
 
-/// Memeriksa seluruh isi model (membaca setiap byte).
-pub fn verify(dir: &Path) -> Result<Verified, ModelError> {
+#[derive(Debug, Clone)]
+pub struct TtsModels {
+    pub duration: PathBuf,
+    pub text_encoder: PathBuf,
+    pub vector_estimator: PathBuf,
+    pub vocoder: PathBuf,
+    pub config: PathBuf,
+    pub indexer: PathBuf,
+    pub male: PathBuf,
+    pub female: PathBuf,
+}
+
+/// Model suara juga diperiksa sendiri.
+pub fn verify_tts(dir: &Path) -> Result<TtsModels, ModelError> {
+    let manifest = read(dir)?;
+    let part = |role: &str, format: &str| check(dir, &find(&manifest, role)?, format);
+    Ok(TtsModels {
+        duration: part("tts-duration", "onnx")?,
+        text_encoder: part("tts-text-encoder", "onnx")?,
+        vector_estimator: part("tts-vector-estimator", "onnx")?,
+        vocoder: part("tts-vocoder", "onnx")?,
+        config: part("tts-config", "json")?,
+        indexer: part("tts-indexer", "json")?,
+        male: part("tts-voice-male", "json")?,
+        female: part("tts-voice-female", "json")?,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatModels {
+    pub embedding: ModelEntry,
+    pub onnx: PathBuf,
+    pub tokenizer: PathBuf,
+    pub config: PathBuf,
+    pub special_tokens: PathBuf,
+    pub tokenizer_config: PathBuf,
+    pub llm: ModelEntry,
+    pub llm_path: PathBuf,
+}
+
+fn read(dir: &Path) -> Result<Manifest, ModelError> {
     let manifest_path = dir.join(MANIFEST_FILE);
     let Ok(raw) = std::fs::read(&manifest_path) else {
         return fail(
@@ -180,23 +219,23 @@ pub fn verify(dir: &Path) -> Result<Verified, ModelError> {
             ),
         );
     }
-    let find = |role: &str| {
-        manifest
-            .models
-            .iter()
-            .find(|m| m.role == role)
-            .cloned()
-            .map_or_else(
-                || {
-                    fail(
-                        Problem::Incompatible,
-                        format!("manifest has no {role} model"),
-                    )
-                },
-                Ok,
-            )
-    };
-    let (whisper, vad) = (find("whisper")?, find("vad")?);
+    Ok(manifest)
+}
+
+fn find(manifest: &Manifest, role: &str) -> Result<ModelEntry, ModelError> {
+    match manifest.models.iter().find(|m| m.role == role) {
+        Some(entry) => Ok(entry.clone()),
+        None => fail(
+            Problem::Incompatible,
+            format!("manifest has no {role} model"),
+        ),
+    }
+}
+
+/// Memeriksa seluruh isi model transkripsi (membaca setiap byte).
+pub fn verify(dir: &Path) -> Result<Verified, ModelError> {
+    let manifest = read(dir)?;
+    let (whisper, vad) = (find(&manifest, "whisper")?, find(&manifest, "vad")?);
     let whisper_path = check(dir, &whisper, "ggml")?;
     check_whisper_header(&whisper_path)?;
     let vad_path = check(dir, &vad, "onnx")?;
@@ -205,6 +244,33 @@ pub fn verify(dir: &Path) -> Result<Verified, ModelError> {
         whisper_path,
         vad,
         vad_path,
+    })
+}
+
+/// Model chatbot diperiksa terpisah, supaya transkripsi tetap jalan tanpanya.
+pub fn verify_chat(dir: &Path) -> Result<ChatModels, ModelError> {
+    let manifest = read(dir)?;
+    let part = |role: &str, format: &str| check(dir, &find(&manifest, role)?, format);
+    let onnx = part("embedding", "onnx")?;
+    let tokenizer = part("embedding-tokenizer", "json")?;
+    let config = part("embedding-config", "json")?;
+    let special_tokens = part("embedding-special-tokens", "json")?;
+    let tokenizer_config = part("embedding-tokenizer-config", "json")?;
+    let llm_path = part("llm", "gguf")?;
+    let mut magic = [0u8; 4];
+    let read = File::open(&llm_path).and_then(|mut f| f.read_exact(&mut magic));
+    if read.is_err() || &magic != b"GGUF" {
+        return fail(Problem::Incompatible, "language model is not a GGUF file");
+    }
+    Ok(ChatModels {
+        embedding: find(&manifest, "embedding")?,
+        onnx,
+        tokenizer,
+        config,
+        special_tokens,
+        tokenizer_config,
+        llm: find(&manifest, "llm")?,
+        llm_path,
     })
 }
 
@@ -318,5 +384,119 @@ mod tests {
         for dir in &cases {
             assert_eq!(problem(dir.path()), Problem::Incompatible);
         }
+    }
+
+    const CHAT: [(&str, &str, &str); 6] = [
+        ("embedding", "onnx", "e.onnx"),
+        ("embedding-tokenizer", "json", "tokenizer.json"),
+        ("embedding-config", "json", "config.json"),
+        ("embedding-special-tokens", "json", "special.json"),
+        (
+            "embedding-tokenizer-config",
+            "json",
+            "tokenizer_config.json",
+        ),
+        ("llm", "gguf", "m.gguf"),
+    ];
+
+    fn provision_chat(llm: &[u8]) -> tempfile::TempDir {
+        let llm = llm.to_vec();
+        let mut files = Vec::new();
+        for (role, format, file) in CHAT {
+            let bytes = if role == "llm" {
+                llm.clone()
+            } else {
+                role.as_bytes().to_vec()
+            };
+            files.push((entry(role, format, file, &bytes), bytes));
+        }
+        let dir = provision(&ggml(51_865), |m| {
+            m.models.extend(files.iter().map(|(e, _)| e.clone()));
+        });
+        for (entry, bytes) in &files {
+            std::fs::write(dir.path().join(&entry.file), bytes).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn chatbot_models_are_verified_apart_from_speech() {
+        let dir = provision_chat(b"GGUFisi-model");
+        let got = verify_chat(dir.path()).unwrap();
+        assert_eq!(got.embedding.name, "embedding-uji");
+        assert_eq!(got.onnx, dir.path().join("e.onnx"));
+        assert_eq!(got.tokenizer, dir.path().join("tokenizer.json"));
+        assert_eq!(got.config, dir.path().join("config.json"));
+        assert_eq!(got.special_tokens, dir.path().join("special.json"));
+        assert_eq!(
+            got.tokenizer_config,
+            dir.path().join("tokenizer_config.json")
+        );
+        assert_eq!(got.llm_path, dir.path().join("m.gguf"));
+
+        // Model chatbot yang hilang tidak mengganggu transkripsi.
+        std::fs::remove_file(dir.path().join("m.gguf")).unwrap();
+        assert_eq!(
+            verify_chat(dir.path()).unwrap_err().problem,
+            Problem::Missing
+        );
+        assert!(verify(dir.path()).is_ok());
+
+        let speech_only = provision(&ggml(51_865), |_| {});
+        assert_eq!(
+            verify_chat(speech_only.path()).unwrap_err().problem,
+            Problem::Incompatible
+        );
+        let wrong = provision_chat(b"bukan-gguf");
+        assert_eq!(
+            verify_chat(wrong.path()).unwrap_err().problem,
+            Problem::Incompatible
+        );
+        let altered = provision_chat(b"GGUFisi-model");
+        std::fs::write(altered.path().join("e.onnx"), b"Embedding").unwrap();
+        assert_eq!(
+            verify_chat(altered.path()).unwrap_err().problem,
+            Problem::Corrupt
+        );
+    }
+
+    const TTS: [(&str, &str, &str); 8] = [
+        ("tts-duration", "onnx", "dp.onnx"),
+        ("tts-text-encoder", "onnx", "te.onnx"),
+        ("tts-vector-estimator", "onnx", "ve.onnx"),
+        ("tts-vocoder", "onnx", "vo.onnx"),
+        ("tts-config", "json", "tts.json"),
+        ("tts-indexer", "json", "indexer.json"),
+        ("tts-voice-male", "json", "m.json"),
+        ("tts-voice-female", "json", "f.json"),
+    ];
+
+    #[test]
+    fn voice_models_are_verified_apart_from_speech_recognition() {
+        let files: Vec<_> = TTS
+            .iter()
+            .map(|(role, format, file)| (entry(role, format, file, role.as_bytes()), role))
+            .collect();
+        let dir = provision(&ggml(51_865), |m| {
+            m.models.extend(files.iter().map(|(e, _)| e.clone()));
+        });
+        for (entry, bytes) in &files {
+            std::fs::write(dir.path().join(&entry.file), bytes.as_bytes()).unwrap();
+        }
+        let got = verify_tts(dir.path()).unwrap();
+        assert_eq!(got.vocoder, dir.path().join("vo.onnx"));
+        assert_eq!(got.female, dir.path().join("f.json"));
+
+        std::fs::remove_file(dir.path().join("vo.onnx")).unwrap();
+        assert_eq!(
+            verify_tts(dir.path()).unwrap_err().problem,
+            Problem::Missing
+        );
+        assert!(verify(dir.path()).is_ok());
+        let speech_only = provision(&ggml(51_865), |_| {});
+        assert_eq!(
+            verify_tts(speech_only.path()).unwrap_err().problem,
+            Problem::Incompatible
+        );
     }
 }

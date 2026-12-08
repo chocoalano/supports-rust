@@ -1,14 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 use esas_supports_rust::config::{Settings, parse_env_file};
 use esas_supports_rust::doctor;
-use esas_supports_rust::engine::Engine;
-use esas_supports_rust::http::{AppState, router};
-use esas_supports_rust::whisper::WhisperEngine;
-use tracing_subscriber::EnvFilter;
+use esas_supports_rust::server::{self, EXIT_CONFIG, EXIT_FAILED};
 
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
@@ -18,11 +14,6 @@ const VERSION: &str = concat!(
     env!("BUILD_TARGET"),
     ")"
 );
-
-/// Kode keluar: 1 pemeriksaan/jalannya gagal, 2 konfigurasi salah, 3 alamat tidak bisa dipakai.
-const EXIT_FAILED: u8 = 1;
-const EXIT_CONFIG: u8 = 2;
-const EXIT_BIND: u8 = 3;
 
 #[derive(Parser)]
 #[command(name = "esas-supports", version = VERSION, about = "Layanan transkripsi lokal ESAS")]
@@ -38,6 +29,9 @@ struct Cli {
 enum Command {
     /// Jalankan API HTTP
     Serve,
+    /// Dipanggil oleh Windows Service Control Manager, bukan oleh pengguna
+    #[cfg(windows)]
+    Service,
     /// Periksa runtime, model, dan konfigurasi
     Doctor {
         #[arg(long)]
@@ -110,103 +104,21 @@ fn main() -> ExitCode {
             }
             ExitCode::from(if report.ok { 0 } else { EXIT_FAILED })
         }
-        Command::Serve => serve(settings),
-    }
-}
-
-fn init_logging(settings: &Settings) {
-    // Pustaka native dibatasi ke peringatan: log tidak boleh memuat hasil dekode.
-    let filter = EnvFilter::try_new(format!("{},whisper_rs=warn,ort=warn", settings.log_level))
-        .unwrap_or_else(|_| EnvFilter::new("info,whisper_rs=warn,ort=warn"));
-    let builder = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .with_ansi(false);
-    if settings.log_json {
-        builder.json().init();
-    } else {
-        builder.init();
-    }
-}
-
-async fn shutdown_requested() {
-    let interrupt = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        match signal(SignalKind::terminate()) {
-            Ok(mut terminate) => {
-                tokio::select! {
-                    _ = interrupt => {}
-                    _ = terminate.recv() => {}
+        Command::Serve => ExitCode::from(server::run(settings, VERSION, server::interrupted())),
+        #[cfg(windows)]
+        Command::Service => {
+            let runner = Box::new(move |stop: tokio::sync::oneshot::Receiver<()>| {
+                server::run(settings, VERSION, async move {
+                    let _ = stop.await;
+                })
+            });
+            match esas_supports_rust::winservice::dispatch(runner) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    ExitCode::from(EXIT_FAILED)
                 }
             }
-            Err(_) => interrupt.await,
         }
     }
-    #[cfg(not(unix))]
-    interrupt.await;
-}
-
-fn serve(settings: Settings) -> ExitCode {
-    init_logging(&settings);
-    let runtime = match tokio::runtime::Runtime::new() {
-        Ok(runtime) => runtime,
-        Err(e) => {
-            eprintln!("runtime tidak bisa dibuat: {e}");
-            return ExitCode::from(EXIT_FAILED);
-        }
-    };
-    runtime.block_on(async move {
-        let address = settings.listen_addr;
-        let listener = match tokio::net::TcpListener::bind(address).await {
-            Ok(listener) => listener,
-            Err(e) => {
-                eprintln!("tidak bisa memakai alamat {address}: {e}");
-                return ExitCode::from(EXIT_BIND);
-            }
-        };
-        if settings.api_keys.is_empty() && !settings.debug {
-            tracing::warn!("FSA_API_KEYS is empty: every request will be refused");
-        }
-        let state = AppState::new(settings.clone());
-        tracing::info!(%address, version = VERSION, "listening");
-
-        // Liveness sudah menjawab selagi model dimuat; readiness menunggu hasilnya.
-        let loading = state.clone();
-        let engine_settings = settings.clone();
-        tokio::task::spawn_blocking(move || match WhisperEngine::load(&engine_settings) {
-            Ok((engine, models)) => {
-                let model = format!("{} ({})", models.whisper.name, models.whisper.version);
-                tracing::info!(%model, vad = %models.vad.version, "engine ready");
-                loading.set_ready(Arc::new(engine) as Arc<dyn Engine>, &models.whisper.name);
-            }
-            Err(e) => {
-                tracing::error!(reason = e.reason, detail = %e.detail, "engine not available; run `doctor`");
-                loading.set_failed(e.reason);
-            }
-        });
-
-        let grace = settings.shutdown_timeout;
-        let served = axum::serve(listener, router(state))
-            .with_graceful_shutdown(async move {
-                shutdown_requested().await;
-                tracing::info!("shutting down");
-                tokio::spawn(async move {
-                    tokio::time::sleep(grace).await;
-                    tracing::warn!("shutdown timeout reached");
-                    std::process::exit(0);
-                });
-            })
-            .await;
-        match served {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                tracing::error!(error = %e, "server failed");
-                ExitCode::from(EXIT_FAILED)
-            }
-        }
-    })
 }
