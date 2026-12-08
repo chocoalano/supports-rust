@@ -126,6 +126,11 @@ jobs:
         with:
           name: models
           path: models-package
+      # Aturan blokir hanya berlaku bila firewall aktif; smoke.py menolak bila mati.
+      - name: Aktifkan Windows Firewall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True
       - name: Smoke dari arsip, jaringan keluar diblokir
         id: smoke
         run: |

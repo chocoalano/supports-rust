@@ -7,7 +7,8 @@ direktori kerja lain.
   smoke.py --archive dist/esas-supports-rust-<v>-<target>.tar.gz \\
            --models dist/esas-supports-rust-models-<v>.tar.gz [--offline] [--report r.json]
 
---offline: macOS memakai sandbox-exec, Windows memakai aturan firewall (butuh admin).
+--offline: macOS memakai sandbox-exec, Windows memakai aturan firewall (butuh admin dan
+Windows Firewall aktif).
 Linux: jalankan seluruh skrip di dalam `unshare -n`; skrip memastikan jaringan benar terblokir.
 """
 
@@ -98,6 +99,33 @@ def check(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+def powershell(script: str, **variables: str) -> str:
+    # Nilai dikirim lewat environment: path berisi spasi dan Unicode tidak perlu dikutip.
+    script = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; " + script
+    result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True, errors="replace", env={**os.environ, **variables})
+    check(result.returncode == 0, f"powershell: {result.stderr or result.stdout}")
+    return result.stdout.strip()
+
+
+def block_outbound(rule: str, program: Path) -> None:
+    powershell("New-NetFirewallRule -DisplayName $env:RULE -Direction Outbound -Action Block -Program $env:PROGRAM | Out-Null", RULE=rule, PROGRAM=str(program))
+
+
+def reaches_network(curl: Path) -> bool:
+    return subprocess.run([str(curl), "--silent", "--max-time", "5", "--output", os.devnull, "http://1.1.1.1/"], capture_output=True).returncode == 0
+
+
+def block_on_windows(rule: str, exe: Path, probe: Path) -> None:
+    """Blokir koneksi keluar layanan, setelah terbukti aturan semacam itu benar berlaku."""
+    disabled = powershell("(Get-NetFirewallProfile | Where-Object { -not $_.Enabled } | Measure-Object).Count")
+    check(disabled == "0", "Windows Firewall mati di sebagian profil: aturan blokir tidak akan berlaku")
+    shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "curl.exe", probe)
+    check(reaches_network(probe), "kontrol gagal: jaringan tidak bisa diakses, pemblokiran tidak bisa dibuktikan")
+    block_outbound(f"{rule}-uji", probe)
+    check(not reaches_network(probe), "aturan firewall tidak memblokir jaringan")
+    block_outbound(rule, exe)
+
+
 def annotate(message: str) -> None:
     """Anotasi GitHub Actions: sebab kegagalan terbaca tanpa membuka log."""
     escaped = message[-3500:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
@@ -112,7 +140,8 @@ def main() -> None:
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
 
-    work = Path(tempfile.mkdtemp(prefix="smoke "))
+    # resolve(): nama pendek 8.3 (RUNNER~1) tidak cocok untuk aturan firewall.
+    work = Path(tempfile.mkdtemp(prefix="smoke ")).resolve()
     report: dict = {"archive": args.archive.name, "offline": args.offline, "steps": {}}
     server = None
     firewall = None
@@ -133,7 +162,7 @@ def main() -> None:
                 check(probe.returncode == 3, "sandbox tidak memblokir jaringan")
             elif os.name == "nt":
                 firewall = f"esas-smoke-{uuid.uuid4().hex[:8]}"
-                subprocess.run(["netsh", "advfirewall", "firewall", "add", "rule", f"name={firewall}", "dir=out", "action=block", f"program={exe}"], check=True)
+                block_on_windows(firewall, exe, place / "uji-jaringan.exe")
             else:
                 check(outbound_is_blocked(), "jalankan di dalam `unshare -n`: jaringan keluar masih terbuka")
 
@@ -202,7 +231,7 @@ def main() -> None:
             server.terminate()
             server.wait(timeout=60)
         if firewall:
-            subprocess.run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={firewall}"], check=False)
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", f"Remove-NetFirewallRule -DisplayName '{firewall}*'"], check=False)
         if args.report:
             args.report.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         shutil.rmtree(work, ignore_errors=True)
