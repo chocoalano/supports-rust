@@ -36,7 +36,7 @@ ALLOWED = {
         # Dipakai jendela kontrol; bagian dari Windows.
         r"^(gdi32|dwmapi|uxtheme|imm32|opengl32|comctl32|comdlg32|shlwapi|propsys|oleacc|uiautomationcore|combase|winmm|d3dcompiler_47)\.dll$",
         # Bagian dari Windows: penghitung CPU/RAM (pdh, psapi, powrprof) dan crate `windows`.
-        r"^(pdh|psapi|powrprof|rpcrt4|d2d1)\.dll$",
+        r"^(pdh|psapi|powrprof|rpcrt4|d2d1|dwrite)\.dll$",
         # Microsoft Visual C++ Redistributable 2015-2022 x64 (diperiksa oleh periksa-prasyarat.ps1)
         r"^(vcruntime140|vcruntime140_1|msvcp140|msvcp140_1)\.dll$",
     ],
