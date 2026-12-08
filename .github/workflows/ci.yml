@@ -94,15 +94,20 @@ jobs:
           python scripts/fetch_assets.py models
 
       # Crate `cmake` menimpa flag Release MSVC tanpa /O2: whisper.cpp jadi tidak teroptimasi.
+      # Ditulis dengan `-`: Git Bash mengubah nilai berawalan `/` menjadi path Windows.
       - name: Optimasi whisper.cpp (MSVC)
         if: runner.os == 'Windows'
         run: |
-          echo "CMAKE_C_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG /utf-8" >> "$GITHUB_ENV"
-          echo "CMAKE_CXX_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG /EHsc /utf-8" >> "$GITHUB_ENV"
+          echo "CMAKE_C_FLAGS_RELEASE=-MD -O2 -Ob2 -DNDEBUG -utf-8" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_FLAGS_RELEASE=-MD -O2 -Ob2 -DNDEBUG -EHsc -utf-8" >> "$GITHUB_ENV"
 
       - name: Build
         id: build
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }} 2>&1 | tee build.log || {
+            echo "::error title=Build gagal::$(grep -iE 'error' build.log | head -n 25 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
       - name: Unit, kontrak, dan CLI
         id: test
         run: cargo test --release --locked --target ${{ matrix.target }}
