@@ -68,7 +68,10 @@ Jalankan perintah yang sama terhadap layanan lama untuk memperoleh baseline.
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml): lint, build/test/paket/smoke offline
 untuk empat target secara native, uji ulang Linux di Ubuntu 24.04, dan bundel
-`release-candidate` pada tag `v*`.
+`release-candidate` pada tag `v*`. Pada tag, bundel itu juga diterbitkan sebagai GitHub
+Release bertanda pra-rilis, dengan catatan dari
+[packaging/CATATAN-RILIS.md](packaging/CATATAN-RILIS.md). Tag harus sama dengan versi di
+`Cargo.toml` (misalnya `v0.1.0`).
 
 ## Susunan kode
 
