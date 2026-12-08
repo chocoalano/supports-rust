@@ -81,7 +81,7 @@ jobs:
             ~/.cargo/registry
             target
             vendor
-          key: build-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml', 'deps/assets.lock.json') }}
+          key: build-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml', 'deps/assets.lock.json', '.github/workflows/ci.yml') }}
       - uses: actions/cache@v6
         with:
           path: models
@@ -93,6 +93,13 @@ jobs:
           python scripts/fetch_assets.py runtime --target ${{ matrix.target }}
           python scripts/fetch_assets.py models
 
+      # Crate `cmake` menimpa flag Release MSVC tanpa /O2: whisper.cpp jadi tidak teroptimasi.
+      - name: Optimasi whisper.cpp (MSVC)
+        if: runner.os == 'Windows'
+        run: |
+          echo "CMAKE_C_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG /utf-8" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG /EHsc /utf-8" >> "$GITHUB_ENV"
+
       - name: Build
         id: build
         run: cargo build --release --locked --target ${{ matrix.target }}
@@ -101,7 +108,12 @@ jobs:
         run: cargo test --release --locked --target ${{ matrix.target }}
       - name: Inferensi nyata (VAD + Whisper)
         id: native
-        run: cargo test --release --locked --target ${{ matrix.target }} --test native -- --ignored --test-threads=1
+        # Kegagalan juga ditulis sebagai anotasi supaya terbaca tanpa membuka log.
+        run: |
+          cargo test --release --locked --target ${{ matrix.target }} --test native -- --ignored --test-threads=1 2>&1 | tee native.log || {
+            echo "::error title=Inferensi gagal::$(tail -n 40 native.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
       - name: Paket
         id: package
         run: python scripts/package.py service --target ${{ matrix.target }}
@@ -112,7 +124,10 @@ jobs:
       - name: Smoke dari arsip, jaringan keluar diblokir
         id: smoke
         run: |
-          archive=$(ls dist/esas-supports-rust-*-${{ matrix.target }}.{tar.gz,zip} 2>/dev/null | head -1)
+          # Satu ekstensi per OS: `ls` atas pola yang tidak ada menghentikan langkah (pipefail).
+          ext=tar.gz
+          if [ "$RUNNER_OS" = Windows ]; then ext=zip; fi
+          archive=$(ls dist/esas-supports-rust-*-${{ matrix.target }}.$ext)
           models=$(ls models-package/esas-supports-rust-models-*.tar.gz)
           report="dist/smoke-${{ matrix.target }}.json"
           if [ "$RUNNER_OS" = Linux ]; then

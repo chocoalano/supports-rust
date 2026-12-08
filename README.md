@@ -19,6 +19,10 @@ python3 scripts/fetch_assets.py models      # Whisper small + Silero -> models/ 
 cargo build --release --locked
 ```
 
+Di Windows, set dulu `CMAKE_C_FLAGS_RELEASE` dan `CMAKE_CXX_FLAGS_RELEASE` seperti langkah
+"Optimasi whisper.cpp" di [ci.yml](.github/workflows/ci.yml); tanpa itu whisper.cpp
+dikompilasi tanpa optimasi.
+
 Menjalankan dari folder sumber (runtime dan model ada di luar folder binary):
 
 ```bash
