@@ -35,6 +35,8 @@ ALLOWED = {
         r"^api-ms-win-.*\.dll$",
         # Dipakai jendela kontrol; bagian dari Windows.
         r"^(gdi32|dwmapi|uxtheme|imm32|opengl32|comctl32|comdlg32|shlwapi|propsys|oleacc|uiautomationcore|combase|winmm|d3dcompiler_47)\.dll$",
+        # Bagian dari Windows: penghitung CPU/RAM (pdh, psapi, powrprof) dan crate `windows`.
+        r"^(pdh|psapi|powrprof|rpcrt4|d2d1)\.dll$",
         # Microsoft Visual C++ Redistributable 2015-2022 x64 (diperiksa oleh periksa-prasyarat.ps1)
         r"^(vcruntime140|vcruntime140_1|msvcp140|msvcp140_1)\.dll$",
     ],
@@ -45,7 +47,7 @@ ALLOWED = {
 LLAMA_ALLOWED = {
     "apple": [],
     "linux": [r"^lib(ssl|crypto)\.so\.3$", r"^libgomp\.so\.1$"],
-    "windows": [r"^(crypt32|psapi)\.dll$"],
+    "windows": [r"^crypt32\.dll$"],
 }
 
 
