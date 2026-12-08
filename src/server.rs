@@ -114,6 +114,8 @@ async fn serve(
         tracing::warn!("FSA_API_KEYS is empty: every request will be refused");
     }
     let state = AppState::new(settings.clone());
+    // Dengan port 0, OS yang memilih; yang dicatat adalah port yang benar-benar didapat.
+    let address = listener.local_addr().unwrap_or(address);
     tracing::info!(%address, version, "listening");
 
     // Liveness sudah menjawab selagi model dimuat; readiness menunggu hasilnya.

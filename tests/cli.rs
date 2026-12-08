@@ -176,6 +176,24 @@ impl Drop for Server {
     }
 }
 
+/// Menyalakan layanan pada port pilihan OS dan mengembalikan alamat yang dicatatnya.
+/// Memilih port di sini lalu melepasnya membuka peluang port itu diambil proses lain.
+fn start(mut c: Command, log: &Path) -> (Server, String) {
+    let server = Server(
+        c.arg("serve")
+            .env("FSA_LISTEN_ADDR", "127.0.0.1:0")
+            .env("FSA_LOG_FILE", log)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let text = wait_in_file(log, "listening address=");
+    let (_, rest) = text.rsplit_once("listening address=").unwrap();
+    let address = rest.split_whitespace().next().unwrap().to_string();
+    (server, address)
+}
+
 fn get(address: &str, path: &str) -> Option<(u16, String)> {
     let mut stream = TcpStream::connect(address).ok()?;
     write!(
@@ -204,20 +222,7 @@ fn a_taken_port_exits_3_with_the_address() {
 #[test]
 fn without_models_the_service_is_live_but_not_ready() {
     let (_t, dir) = workdir();
-    let address = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .to_string();
-    let _server = Server(
-        command(&dir)
-            .arg("serve")
-            .env("FSA_LISTEN_ADDR", &address)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
+    let (_server, address) = start(command(&dir), &dir.join("layanan.log"));
     let started = Instant::now();
     loop {
         assert!(
@@ -232,14 +237,6 @@ fn without_models_the_service_is_live_but_not_ready() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(get(&address, "/api/v1/health").unwrap().0, 200);
-}
-
-fn free_address() -> String {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .to_string()
 }
 
 fn wait_in_file(path: &Path, needle: &str) -> String {
@@ -261,24 +258,15 @@ fn wait_in_file(path: &Path, needle: &str) -> String {
 fn a_log_file_keeps_what_a_background_service_would_lose() {
     let (_temp, dir) = workdir();
     let log = dir.join("log baru").join("layanan.log");
-    let address = free_address();
-    let serve = |address: &str| {
-        let mut c = command(&dir);
-        c.arg("serve")
-            .env("FSA_LISTEN_ADDR", address)
-            .env("FSA_LOG_FILE", &log)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        c
-    };
-    let _first = Server(serve(&address).spawn().unwrap());
-    wait_in_file(&log, "listening");
+    let (_first, address) = start(command(&dir), &log);
 
     // Port sudah dipakai: sebabnya harus tercatat, dan log lama tidak ditimpa.
-    let (code, _, _) = run(&mut serve(&address));
+    let (code, _, _) = run(command(&dir)
+        .arg("serve")
+        .env("FSA_LISTEN_ADDR", &address)
+        .env("FSA_LOG_FILE", &log));
     assert_eq!(code, 3);
-    let text = wait_in_file(&log, &address);
-    assert!(text.contains("tidak bisa memakai alamat"), "{text}");
+    let text = wait_in_file(&log, "tidak bisa memakai alamat");
     assert!(text.contains("listening"), "{text}");
 }
 
@@ -287,17 +275,8 @@ fn an_oversized_log_file_is_set_aside_at_start() {
     let (_temp, dir) = workdir();
     let log = dir.join("layanan.log");
     std::fs::write(&log, vec![b'x'; 11 * 1024 * 1024]).unwrap();
-    let server = Server(
-        command(&dir)
-            .arg("serve")
-            .env("FSA_LISTEN_ADDR", free_address())
-            .env("FSA_LOG_FILE", &log)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
-    let text = wait_in_file(&log, "listening");
+    let (server, _) = start(command(&dir), &log);
+    let text = std::fs::read_to_string(&log).unwrap();
     drop(server);
     assert!(text.len() < 100_000);
     assert!(std::fs::metadata(dir.join("layanan.log.1")).unwrap().len() > 10 * 1024 * 1024);
@@ -307,16 +286,7 @@ fn an_oversized_log_file_is_set_aside_at_start() {
 fn a_service_with_a_log_file_records_its_cpu_and_ram_beside_it() {
     let (_temp, dir) = workdir();
     let log = dir.join("log").join("layanan.log");
-    let server = Server(
-        command(&dir)
-            .arg("serve")
-            .env("FSA_LISTEN_ADDR", free_address())
-            .env("FSA_LOG_FILE", &log)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
+    let (server, _) = start(command(&dir), &log);
     // Baris judul lalu sampel pertama, yang diambil beberapa detik setelah start.
     let usage = dir.join("log").join("penggunaan.csv");
     let text = wait_in_file(&usage, "Z,");
@@ -340,18 +310,11 @@ fn a_chatbot_without_its_models_says_why_and_leaves_speech_alone() {
     let off: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(off["chat"]["ok"], true, "{off}");
 
-    let address = free_address();
-    let _server = Server(
-        command(&dir)
-            .arg("serve")
-            .env("FSA_LISTEN_ADDR", &address)
-            .env("FSA_DEBUG", "true")
-            .env("FSA_KB_DIR", dir.join("kb"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
+    let mut service = command(&dir);
+    service
+        .env("FSA_DEBUG", "true")
+        .env("FSA_KB_DIR", dir.join("kb"));
+    let (_server, address) = start(service, &dir.join("layanan.log"));
     let started = Instant::now();
     loop {
         assert!(
@@ -381,17 +344,9 @@ fn a_voice_without_its_models_says_why_and_leaves_recognition_alone() {
     let off: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(off["tts"]["ok"], true, "{off}");
 
-    let address = free_address();
-    let _server = Server(
-        command(&dir)
-            .arg("serve")
-            .env("FSA_LISTEN_ADDR", &address)
-            .env("FSA_CHAT_ENABLED", "false")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
+    let mut service = command(&dir);
+    service.env("FSA_CHAT_ENABLED", "false");
+    let (_server, address) = start(service, &dir.join("layanan.log"));
     let started = Instant::now();
     loop {
         assert!(
@@ -405,4 +360,12 @@ fn a_voice_without_its_models_says_why_and_leaves_recognition_alone() {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+#[test]
+fn a_service_asked_for_any_port_logs_the_one_it_got() {
+    let (_temp, dir) = workdir();
+    let (_server, address) = start(command(&dir), &dir.join("layanan.log"));
+    assert!(!address.ends_with(":0"), "{address}");
+    assert_eq!(get(&address, "/api/v1/health").unwrap().0, 200);
 }

@@ -119,7 +119,7 @@ jobs:
         id: test
         run: |
           cargo test --release --locked --target ${{ matrix.target }} --workspace 2>&1 | tee test.log || {
-            echo "::error title=Uji gagal::$(grep -E 'FAILED|panicked|^error|left:|right:' test.log | head -n 30 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error title=Uji gagal::$(grep -E -A3 'FAILED|panicked|^error|left:|right:' test.log | head -n 40 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
             exit 1
           }
       - name: Inferensi nyata (VAD, Whisper, embedding)
