@@ -613,6 +613,24 @@ async fn swagger_documents_the_api_without_needing_the_internet() {
     }
 }
 
+/// Swagger UI membuat `<audio src=URL-permintaan>` untuk respons audio. Browser mengambil URL itu
+/// lagi dengan GET tanpa API key, jadi endpoint POST ini tidak pernah terdengar. Initializer
+/// kita memutar audionya dari data respons itu sendiri.
+#[tokio::test]
+async fn swagger_plays_audio_from_the_response_instead_of_asking_the_server_again() {
+    let s = service(&[]);
+    let (status, setup) = text_of(&s, "/docs/swagger-initializer.js").await;
+    assert_eq!(status, 200);
+    // Tetap memuat konfigurasi yang wajib: spesifikasi lokal dan tanpa validator di internet.
+    assert!(setup.contains(r#""url": "/openapi.json""#), "{setup}");
+    assert!(setup.contains(r#""validatorUrl": "none""#), "{setup}");
+    assert!(setup.contains("SwaggerUIBundle("), "{setup}");
+    // Respons `audio/*` (blob) dan balasan JSON berisi `audio.base64` (chat, pelatih, kuis).
+    assert!(setup.contains("responseBody"), "{setup}");
+    assert!(setup.contains("createObjectURL"), "{setup}");
+    assert!(setup.contains("base64"), "{setup}");
+}
+
 #[tokio::test]
 async fn documented_paths_follow_the_configured_prefix() {
     let s = service(&[("FSA_API_PREFIX", "/v9")]);
