@@ -7,7 +7,9 @@ pemakaian CPU/RAM, dan dokumentasi Swagger. Start, Stop, dan Restart dilindungi 
 
 ## Pasang
 
-Unduh **satu** berkas sesuai sistem (sekitar 2 GB; model sudah ada di dalamnya).
+Unduh **satu** berkas sesuai sistem (kurang dari 1 GB; model transkripsi, suara, dan embedding
+sudah ada di dalamnya). **Model bahasa chatbot (2,74 GB) tidak ikut** karena melebihi batas
+2 GiB GitHub Release; pasang sekali dengan `pasang-model-bahasa` (lihat di bawah).
 
 | Sistem | Berkas | Cara pasang |
 |---|---|---|
@@ -15,6 +17,13 @@ Unduh **satu** berkas sesuai sistem (sekitar 2 GB; model sudah ada di dalamnya).
 | macOS 15, Apple Silicon | `esas-supports-<versi>-macos-arm64.dmg` | Buka, seret **ESAS Supports** ke Applications |
 | macOS 15, Intel | `esas-supports-<versi>-macos-intel.dmg` | Sama seperti di atas |
 | Ubuntu 22.04 / 24.04 x64 | `esas-supports_<versi>_amd64.deb` | `sudo apt install ./esas-supports_<versi>_amd64.deb` |
+
+Lalu pasang model bahasa bila Anda memakai chatbot atau pelatih. Skrip `pasang-model-bahasa`
+ada di folder program (Windows: `C:\Program Files\ESAS Supports`, jalankan PowerShell sebagai
+Administrator; macOS: `/Applications/ESAS Supports.app/Contents/Resources/service`; Linux:
+`/opt/esas-supports`), langkah lengkapnya di `BACA-DULU.md`. Mac/Linux: `sudo sh pasang-model-bahasa.sh`.
+Untuk mesin ber-RAM kecil pasang varian 2b (`ESAS_LLM=2b`, Windows `-Model 2b`) dan isi `FSA_CHAT_MODEL=2b`.
+Tanpa itu chatbot menjawab `503 model_not_provisioned`; fitur lain tidak terpengaruh.
 
 Lalu buka **ESAS Supports**, tekan **Start**, masukkan password, dan klik **Buka Swagger**.
 Di Swagger, tekan **Authorize** dan tempel API key (tab **Akses**, tombol **Salin**).
@@ -83,7 +92,7 @@ untuk pemasangan manual tanpa jendela. Checksum semua berkas ada di `SHA256SUMS`
 - Penilaian kuis dan latihan CS memakai model kecil: hanya benar/salah dan bisa keliru.
 - Pertanyaan pelanggan yang tidak terjawab disimpan di disk (bisa dimatikan).
 - RAM bebas yang disarankan 4 GB (perkiraan, belum diukur).
-- Mutu jawaban chatbot belum dinilai. Model bahasanya kecil (Qwen3.5-2B) dan bisa keliru.
+- Mutu jawaban chatbot belum dinilai. Model bahasanya kecil (Qwen3.5-4B) dan bisa keliru.
 - Siapa pun yang memegang API key bisa menambah dan menghapus dokumen, koreksi, dan soal.
 - Diuji pada runner GitHub Actions (Windows Server 2025, bukan Windows 11), belum pada host bersih.
 - Akurasi, latensi, dan pemakaian memori transkripsi belum dibandingkan dengan layanan yang

@@ -5,7 +5,7 @@ Arsip diekstrak ke folder berisi spasi dan karakter Unicode, dan layanan dijalan
 direktori kerja lain.
 
   smoke.py --archive dist/esas-supports-rust-<v>-<target>.tar.gz \\
-           --models dist/esas-supports-rust-models-<v>.tar.gz [--offline] [--report r.json]
+           --models dist/esas-supports-rust-models-<v>.tar.gz [--llm-from models] [--offline] [--report r.json]
 
 --offline: macOS memakai sandbox-exec, Windows memakai aturan firewall (butuh admin dan
 Windows Firewall aktif).
@@ -130,6 +130,22 @@ def chatbot(base: str, key: str) -> dict:
     return {"first_answer_seconds": seconds, "answer": known["answer"], "not_found_answer": unknown["answer"]}
 
 
+def without_language_model(base: str, key: str) -> dict:
+    """Paket rilis tidak membawa model bahasa: chatbot harus mengatakannya, sisanya tetap jalan."""
+    auth = {"X-API-Key": key}
+    deadline = time.monotonic() + 300
+    while True:
+        status, answer = request(f"{base}/kb/list", headers=auth)
+        reason = answer.get("error", {}).get("details", {}).get("reason")
+        if reason != "loading" or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    check(status == 503 and reason == "model_not_provisioned", f"chatbot tanpa model bahasa: HTTP {status} {answer}")
+    status, answer = request(f"{base}/chat", json.dumps({"message": "halo"}).encode(), {**auth, "Content-Type": "application/json"})
+    check(status == 503 and answer["error"]["details"]["reason"] == "model_not_provisioned", f"/chat: HTTP {status} {answer}")
+    return {"skipped": "model bahasa tidak dipasang (sengaja)", "reason": reason}
+
+
 def speech(base: str, key: str) -> dict:
     """Teks menjadi MP3 dengan mesin suara asli."""
     body = json.dumps({"text": "Paket Anda tiba pukul 14.00.", "voice": "id_female"}).encode()
@@ -232,6 +248,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--models", type=Path, required=True)
+    parser.add_argument("--llm-from", type=Path, help="folder model sumber; bila diberikan, model bahasanya dipasang seperti operator memasangnya")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
@@ -246,6 +263,10 @@ def main() -> None:
         extract(args.archive.resolve(), place)
         (package,) = [p for p in place.iterdir() if p.is_dir()]
         extract(args.models.resolve(), package)
+        if args.llm_from:
+            manifest = json.loads((package / "models" / "manifest.json").read_text(encoding="utf-8"))
+            llm = next(m for m in manifest["models"] if m["role"] == "llm")
+            shutil.copy2(args.llm_from.resolve() / llm["file"], package / "models" / llm["file"])
         exe = package / ("esas-supports.exe" if os.name == "nt" else "esas-supports")
         elsewhere = work / "kerja lain"
         elsewhere.mkdir()
@@ -307,9 +328,14 @@ def main() -> None:
             check(answer["segments"] and answer["segments"][-1]["end"] <= answer["duration_seconds"] + 0.001, f"{name}: segmen tidak sah")
             transcripts[name] = {"seconds": round(time.monotonic() - began, 2), "audio_seconds": answer["duration_seconds"]}
         report["steps"]["transcriptions"] = transcripts
-        report["steps"]["chatbot"] = chatbot(base, KEY)
-        report["steps"]["speech"] = speech(base, KEY)
-        report["steps"]["quiz"] = quiz(base, KEY)
+        if args.llm_from:
+            report["steps"]["chatbot"] = chatbot(base, KEY)
+            report["steps"]["speech"] = speech(base, KEY)
+            report["steps"]["quiz"] = quiz(base, KEY)
+        else:
+            report["steps"]["chatbot"] = without_language_model(base, KEY)
+            report["steps"]["speech"] = speech(base, KEY)
+            report["steps"]["quiz"] = {"skipped": "membutuhkan model bahasa"}
 
         log.flush()
         log.seek(0)

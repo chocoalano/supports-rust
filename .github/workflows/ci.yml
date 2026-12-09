@@ -153,12 +153,12 @@ jobs:
           report="dist/smoke-${{ matrix.target }}.json"
           if [ "$RUNNER_OS" = Linux ]; then
             me=$(id -un)
-            sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $me env PATH=\"$PATH\" python3 scripts/smoke.py --archive '$archive' --models '$models' --offline --report '$report'"
+            sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $me env PATH=\"$PATH\" python3 scripts/smoke.py --archive '$archive' --models '$models' --llm-from models --offline --report '$report'"
           else
-            python scripts/smoke.py --archive "$archive" --models "$models" --offline --report "$report"
+            python scripts/smoke.py --archive "$archive" --models "$models" --llm-from models --offline --report "$report"
           fi
 
-      # Installer memuat model sendiri; salinan paket model tidak dibutuhkan lagi.
+      # Installer memuat model sendiri (kecuali model bahasa); salinan paket model tidak dibutuhkan lagi.
       - name: Kosongkan ruang disk
         run: rm -rf models-package dist/staging
 
@@ -271,12 +271,20 @@ jobs:
         with:
           name: models
           path: models-package
+      # Model bahasa tidak ada di paket model (batas 2 GiB GitHub Release); smoke memasangnya
+      # dari sini seperti operator memasangnya.
+      - uses: actions/cache@v6
+        with:
+          path: models
+          key: models-${{ hashFiles('deps/assets.lock.json') }}
+          enableCrossOsArchive: true
+      - run: python3 scripts/fetch_assets.py models
       - run: |
           archive=$(ls service/esas-supports-rust-*-x86_64-unknown-linux-gnu.tar.gz)
           models=$(ls models-package/esas-supports-rust-models-*.tar.gz)
           me=$(id -un)
           # Ubuntu 24.04 membatasi namespace tanpa privilese; `sudo unshare` tetap bisa.
-          sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $me python3 scripts/smoke.py --archive '$archive' --models '$models' --offline"
+          sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $me python3 scripts/smoke.py --archive '$archive' --models '$models' --llm-from models --offline"
       - uses: actions/download-artifact@v8
         with:
           name: panel-uji-linux
@@ -305,7 +313,7 @@ jobs:
           # `mv`, bukan `cp`: berkasnya besar dan disk runner terbatas.
           mv parts/*/esas-supports[-_]* parts/*/smoke-*.json candidate/
           cd candidate && sha256sum -c SHA256SUMS
-          # 4 arsip, 4 installer, 1 model.
+          # 4 arsip, 4 installer, 1 paket model (tanpa model bahasa: lihat BACA-DULU.md).
           test "$(wc -l < SHA256SUMS)" -eq 9
           # Tag harus sama dengan versi paket (Cargo.toml).
           test -f "esas-supports-rust-models-${GITHUB_REF_NAME#v}.tar.gz"

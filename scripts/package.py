@@ -2,10 +2,16 @@
 """Susun arsip rilis: staging, periksa dependensi native, manifest, SBOM, lisensi, SHA256SUMS.
 
   package.py service [--target TRIPLE] [--out dist]   (setelah cargo build --release --locked --target)
-  package.py models  [--models models]  [--out dist]
-  package.py installer [--target TRIPLE] [--vc-redist vc_redist.x64.exe]
+  package.py models  [--models models]  [--out dist] [--with-llm]
+  package.py installer [--target TRIPLE] [--vc-redist vc_redist.x64.exe] [--with-llm]
       Windows: setup.exe (Inno Setup), macOS: .dmg, Linux: .deb. Berisi layanan,
       jendela kontrol, runtime, dan model; butuh build `-p esas-supports-rust -p esas-panel`.
+
+Model bahasa chatbot (Qwen, 2,7 GB) TIDAK ikut paket kecuali `--with-llm`: GGUF tidak bisa
+dimampatkan dan satu berkas GitHub Release dibatasi di bawah 2 GiB. `manifest.json` tetap
+memuatnya, sehingga chatbot melapor `model_not_provisioned` sampai operator menjalankan
+`pasang-model-bahasa.sh` / `.ps1` (ikut paket; URL, ukuran, dan SHA-256 diambil dari
+`deps/assets.lock.json`).
 """
 
 import argparse
@@ -273,6 +279,64 @@ def record_sum(path: Path) -> None:
     sums.write_text("\n".join(sorted(lines, key=lambda l: l.split("  ", 1)[1])) + "\n", encoding="utf-8", newline="\n")
 
 
+LLM_SCRIPTS = {"sh": "pasang-model-bahasa.sh", "ps1": "pasang-model-bahasa.ps1"}
+
+
+def llm_entries() -> list[dict]:
+    return [m for m in LOCK["models"]["release"] if m["role"] == "llm"]
+
+
+def bundled(models_list: list[dict], with_llm: bool) -> list[dict]:
+    """Model yang ikut paket. Model bahasa hanya bila diminta, dan hanya yang pertama (bawaan)."""
+    first = next((m for m in models_list if m["role"] == "llm"), None)
+    return [m for m in models_list if m["role"] != "llm" or (with_llm and m is first)]
+
+
+def llm_aliases(entries: list[dict]) -> dict[str, list[str]]:
+    """Nama pilihan tiap model: nama lengkap, dan bagian namanya yang unik (`4b`)."""
+    parts = [m["name"].lower().split("-") for m in entries]
+    result = {}
+    for entry, own in zip(entries, parts):
+        others = {p for other in parts if other is not own for p in other}
+        result[entry["name"]] = [entry["name"], *(p for p in own if p not in others)]
+    return result
+
+
+def llm_cases(entries: list[dict], kind: str) -> str:
+    """Cabang pemilihan model untuk templat `sh` atau `ps1`."""
+    aliases = llm_aliases(entries)
+    lines = []
+    for entry in entries:
+        names = aliases[entry["name"]]
+        if kind == "sh":
+            lines.append(
+                f"  {'|'.join(names)}) NAME=\"{entry['name']}\"; FILE=\"{entry['file']}\"; "
+                f"URL=\"{entry['source']}\"; SIZE=\"{entry['size']}\"; SHA256=\"{entry['sha256']}\" ;;"
+            )
+        else:
+            lines.append(
+                f"    {{ @({', '.join(chr(34) + n + chr(34) for n in names)}) -contains $_ }} {{ "
+                f"$Name = \"{entry['name']}\"; $File = \"{entry['file']}\"; $Url = \"{entry['source']}\"; "
+                f"$Size = [int64]\"{entry['size']}\"; $Sha256 = \"{entry['sha256']}\" }}"
+            )
+    return "\n".join(lines)
+
+
+def write_llm_script(folder: Path, target: str) -> None:
+    """Skrip pemasang model bahasa, dibuat dari daftar kunci supaya URL dan SHA-256 tidak bisa melenceng."""
+    entries = llm_entries()
+    kind = "ps1" if family(target) == "windows" else "sh"
+    template = (ROOT / "packaging" / LLM_SCRIPTS[kind]).read_text(encoding="utf-8")
+    aliases = llm_aliases(entries)
+    short = [names[-1] if len(names) > 1 else names[0] for names in aliases.values()]
+    for key, value in {"@CASES@": llm_cases(entries, kind), "@DEFAULT@": short[0], "@CHOICES@": ", ".join(short)}.items():
+        template = template.replace(key, value)
+    destination = folder / LLM_SCRIPTS[kind]
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    # `sh` dan PowerShell membaca LF; Windows PowerShell 5 butuh BOM untuk UTF-8.
+    destination.write_text(template, encoding="utf-8-sig" if kind == "ps1" else "utf-8", newline="\n")
+
+
 def service(target: str, out: Path) -> None:
     exe = ".exe" if family(target) == "windows" else ""
     binary = ROOT / "target" / target / "release" / f"esas-supports{exe}"
@@ -294,6 +358,7 @@ def service(target: str, out: Path) -> None:
         shutil.copy2(item, stage / "llama" / item.name)
     shutil.copy(ROOT / "packaging" / "esas.env.example", stage / "esas.env.example")
     shutil.copy(ROOT / "packaging" / "BACA-DULU.md", stage / "BACA-DULU.md")
+    write_llm_script(stage, target)
     if family(target) == "windows":
         shutil.copy(ROOT / "packaging" / "periksa-prasyarat.ps1", stage / "periksa-prasyarat.ps1")
 
@@ -342,21 +407,23 @@ def service(target: str, out: Path) -> None:
     print(result)
 
 
-def models(source: Path, out: Path) -> None:
+def models(source: Path, out: Path, with_llm: bool = False) -> None:
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
-    for model in manifest["models"]:
+    included = bundled(manifest["models"], with_llm)
+    for model in included:
         if sha256(source / model["file"]) != model["sha256"]:
             sys.exit(f"checksum model tidak cocok: {model['file']}")
     result = out / f"{NAME}-models-{version()}.tar.gz"
     with tarfile.open(result, "w:gz", compresslevel=1) as t:
-        for name in ["manifest.json", *(m["file"] for m in manifest["models"])]:
+        # Manifest-nya utuh (memuat model bahasa) walau berkasnya tidak ikut.
+        for name in ["manifest.json", *(m["file"] for m in included)]:
             t.add(source / name, arcname=f"models/{name}")
         t.add(ROOT / "packaging" / "MODEL-LICENSES.md", arcname="models/MODEL-LICENSES.md")
     record_sum(result)
     print(result)
 
 
-def installer_payload(folder: Path, panel_folder: Path, target: str, source_models: Path) -> None:
+def installer_payload(folder: Path, panel_folder: Path, target: str, source_models: Path, with_llm: bool = False) -> None:
     """Isi folder program: layanan, runtime, llama-server, model, lisensi; jendela kontrol di `panel_folder`."""
     exe = ".exe" if family(target) == "windows" else ""
     release = ROOT / "target" / target / "release"
@@ -368,10 +435,11 @@ def installer_payload(folder: Path, panel_folder: Path, target: str, source_mode
         (runtime_dir / entry["install_as"], folder / entry["install_as"]),
     ]
     models_manifest = json.loads((source_models / "manifest.json").read_text(encoding="utf-8"))
-    for model in models_manifest["models"]:
+    included = bundled(models_manifest["models"], with_llm)
+    for model in included:
         if sha256(source_models / model["file"]) != model["sha256"]:
             sys.exit(f"checksum model tidak cocok: {model['file']}")
-    for name in ["manifest.json", *(m["file"] for m in models_manifest["models"])]:
+    for name in ["manifest.json", *(m["file"] for m in included)]:
         copies.append((source_models / name, folder / "models" / name))
     copies.append((ROOT / "packaging" / "MODEL-LICENSES.md", folder / "models" / "MODEL-LICENSES.md"))
     copies.extend((item, folder / "llama" / item.name) for item in llama_files(target))
@@ -383,16 +451,17 @@ def installer_payload(folder: Path, panel_folder: Path, target: str, source_mode
     for _, destination in copies[:3]:
         check_binary(destination, target)
     check_llama(folder / "llama", target)
+    write_llm_script(folder, target)
     packages = cargo_packages(target, (NAME, "esas-panel"))
     write_licenses(folder, runtime_dir, packages)
     (folder / "sbom.cdx.json").write_text(json.dumps(sbom(packages, native_components(target, packages)), indent=2) + "\n", encoding="utf-8")
 
 
-def windows_installer(stage: Path, out: Path, target: str, source_models: Path, vc_redist: Path | None) -> Path:
+def windows_installer(stage: Path, out: Path, target: str, source_models: Path, vc_redist: Path | None, with_llm: bool) -> Path:
     if not vc_redist or not vc_redist.is_file():
         sys.exit("--vc-redist wajib diisi di Windows (Microsoft Visual C++ Redistributable x64)")
     installed = stage / "app"
-    installer_payload(installed, installed, target, source_models)
+    installer_payload(installed, installed, target, source_models, with_llm)
     program_files = Path(os.environ.get("ProgramFiles(x86)", ""))
     compiler = shutil.which("iscc") or str(program_files / "Inno Setup 6" / "ISCC.exe")
     name = f"esas-supports-{version()}-windows-x64-setup"
@@ -404,11 +473,11 @@ def windows_installer(stage: Path, out: Path, target: str, source_models: Path, 
     return out / f"{name}.exe"
 
 
-def mac_installer(stage: Path, out: Path, target: str, source_models: Path) -> Path:
+def mac_installer(stage: Path, out: Path, target: str, source_models: Path, with_llm: bool) -> Path:
     app = stage / "dmg" / "ESAS Supports.app"
     contents = app / "Contents"
     service_dir = contents / "Resources" / "service"
-    installer_payload(service_dir, contents / "MacOS", target, source_models)
+    installer_payload(service_dir, contents / "MacOS", target, source_models, with_llm)
     info = {
         "CFBundleName": "ESAS Supports",
         "CFBundleIdentifier": "com.esas.supports.panel",
@@ -437,10 +506,10 @@ def mac_installer(stage: Path, out: Path, target: str, source_models: Path) -> P
     return result
 
 
-def linux_installer(stage: Path, out: Path, target: str, source_models: Path) -> Path:
+def linux_installer(stage: Path, out: Path, target: str, source_models: Path, with_llm: bool) -> Path:
     root = stage / "root"
     installed = root / "opt" / "esas-supports"
-    installer_payload(installed, installed, target, source_models)
+    installer_payload(installed, installed, target, source_models, with_llm)
     (root / "usr" / "bin").mkdir(parents=True)
     (root / "usr" / "bin" / "esas-panel").symlink_to("/opt/esas-supports/esas-panel")
     desktop = root / "usr" / "share" / "applications" / "esas-supports.desktop"
@@ -459,17 +528,17 @@ def linux_installer(stage: Path, out: Path, target: str, source_models: Path) ->
     return result
 
 
-def installer(target: str, out: Path, source_models: Path, vc_redist: Path | None) -> None:
+def installer(target: str, out: Path, source_models: Path, vc_redist: Path | None, with_llm: bool = False) -> None:
     stage = out / "staging" / f"installer-{target}"
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
     kind = family(target)
     if kind == "windows":
-        result = windows_installer(stage, out, target, source_models, vc_redist)
+        result = windows_installer(stage, out, target, source_models, vc_redist, with_llm)
     elif kind == "apple":
-        result = mac_installer(stage, out, target, source_models)
+        result = mac_installer(stage, out, target, source_models, with_llm)
     else:
-        result = linux_installer(stage, out, target, source_models)
+        result = linux_installer(stage, out, target, source_models, with_llm)
     record_sum(result)
     shutil.rmtree(stage, ignore_errors=True)
     print(result)
@@ -481,15 +550,16 @@ def main() -> None:
     parser.add_argument("--vc-redist", type=Path)
     parser.add_argument("--target")
     parser.add_argument("--models", type=Path, default=ROOT / "models")
+    parser.add_argument("--with-llm", action="store_true", help="sertakan model bahasa (untuk paket internal; melewati batas 2 GiB GitHub)")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     if args.what == "models":
-        models(args.models, args.out)
+        models(args.models, args.out, args.with_llm)
     else:
         host = next(line.split()[1] for line in run("rustc", "-vV").splitlines() if line.startswith("host:"))
         if args.what == "installer":
-            installer(args.target or host, args.out, args.models, args.vc_redist)
+            installer(args.target or host, args.out, args.models, args.vc_redist, args.with_llm)
         else:
             service(args.target or host, args.out)
 

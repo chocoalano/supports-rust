@@ -117,7 +117,17 @@ fn check(dir: &Path, entry: &ModelEntry, format: &str) -> Result<PathBuf, ModelE
     }
     let path = dir.join(name);
     let Ok(meta) = std::fs::metadata(&path) else {
-        return fail(Problem::Missing, format!("{} not found", path.display()));
+        // Model bahasa dipasang terpisah dari installer: operator perlu tahu dari mana mengambilnya.
+        return fail(
+            Problem::Missing,
+            format!(
+                "{} not found; get it from {} ({} bytes, sha256 {})",
+                path.display(),
+                entry.source,
+                entry.size,
+                entry.sha256
+            ),
+        );
     };
     if !meta.is_file() {
         return fail(
@@ -232,6 +242,48 @@ fn find(manifest: &Manifest, role: &str) -> Result<ModelEntry, ModelError> {
     }
 }
 
+/// Model bahasa yang dipilih lewat `FSA_CHAT_MODEL`: nama lengkap di manifest, atau satu bagian
+/// namanya (`4b` untuk `qwen3.5-4b-instruct`). Tanpa pilihan dipakai yang pertama di manifest.
+fn find_llm(manifest: &Manifest, wanted: Option<&str>) -> Result<ModelEntry, ModelError> {
+    let all: Vec<&ModelEntry> = manifest.models.iter().filter(|m| m.role == "llm").collect();
+    let names = || {
+        all.iter()
+            .map(|m| m.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let Some(wanted) = wanted.map(str::trim).filter(|w| !w.is_empty()) else {
+        return match all.first() {
+            Some(first) => Ok((*first).clone()),
+            None => fail(Problem::Incompatible, "manifest has no llm model"),
+        };
+    };
+    if let Some(exact) = all.iter().find(|m| m.name.eq_ignore_ascii_case(wanted)) {
+        return Ok((*exact).clone());
+    }
+    let parts: Vec<&&ModelEntry> = all
+        .iter()
+        .filter(|m| m.name.split('-').any(|p| p.eq_ignore_ascii_case(wanted)))
+        .collect();
+    match parts.as_slice() {
+        [one] => Ok((***one).clone()),
+        [] => fail(
+            Problem::Incompatible,
+            format!(
+                "FSA_CHAT_MODEL={wanted} matches no language model; available: {}",
+                names()
+            ),
+        ),
+        _ => fail(
+            Problem::Incompatible,
+            format!(
+                "FSA_CHAT_MODEL={wanted} is ambiguous; available: {}",
+                names()
+            ),
+        ),
+    }
+}
+
 /// Memeriksa seluruh isi model transkripsi (membaca setiap byte).
 pub fn verify(dir: &Path) -> Result<Verified, ModelError> {
     let manifest = read(dir)?;
@@ -247,8 +299,17 @@ pub fn verify(dir: &Path) -> Result<Verified, ModelError> {
     })
 }
 
-/// Model chatbot diperiksa terpisah, supaya transkripsi tetap jalan tanpanya.
-pub fn verify_chat(dir: &Path) -> Result<ChatModels, ModelError> {
+/// Berkas model bahasa belum ada di folder model. Installer rilis memang tidak membawanya
+/// (lihat `pasang-model-bahasa`), jadi keadaan ini bukan kerusakan paket.
+pub fn language_model_missing(dir: &Path, wanted: Option<&str>) -> bool {
+    read(dir)
+        .and_then(|manifest| find_llm(&manifest, wanted))
+        .is_ok_and(|entry| !dir.join(&entry.file).exists())
+}
+
+/// Model chatbot diperiksa terpisah, supaya transkripsi tetap jalan tanpanya. `wanted` adalah
+/// `FSA_CHAT_MODEL` (lihat `find_llm`).
+pub fn verify_chat(dir: &Path, wanted: Option<&str>) -> Result<ChatModels, ModelError> {
     let manifest = read(dir)?;
     let part = |role: &str, format: &str| check(dir, &find(&manifest, role)?, format);
     let onnx = part("embedding", "onnx")?;
@@ -256,7 +317,8 @@ pub fn verify_chat(dir: &Path) -> Result<ChatModels, ModelError> {
     let config = part("embedding-config", "json")?;
     let special_tokens = part("embedding-special-tokens", "json")?;
     let tokenizer_config = part("embedding-tokenizer-config", "json")?;
-    let llm_path = part("llm", "gguf")?;
+    let llm = find_llm(&manifest, wanted)?;
+    let llm_path = check(dir, &llm, "gguf")?;
     let mut magic = [0u8; 4];
     let read = File::open(&llm_path).and_then(|mut f| f.read_exact(&mut magic));
     if read.is_err() || &magic != b"GGUF" {
@@ -269,7 +331,7 @@ pub fn verify_chat(dir: &Path) -> Result<ChatModels, ModelError> {
         config,
         special_tokens,
         tokenizer_config,
-        llm: find(&manifest, "llm")?,
+        llm,
         llm_path,
     })
 }
@@ -422,7 +484,7 @@ mod tests {
     #[test]
     fn chatbot_models_are_verified_apart_from_speech() {
         let dir = provision_chat(b"GGUFisi-model");
-        let got = verify_chat(dir.path()).unwrap();
+        let got = verify_chat(dir.path(), None).unwrap();
         assert_eq!(got.embedding.name, "embedding-uji");
         assert_eq!(got.onnx, dir.path().join("e.onnx"));
         assert_eq!(got.tokenizer, dir.path().join("tokenizer.json"));
@@ -437,27 +499,102 @@ mod tests {
         // Model chatbot yang hilang tidak mengganggu transkripsi.
         std::fs::remove_file(dir.path().join("m.gguf")).unwrap();
         assert_eq!(
-            verify_chat(dir.path()).unwrap_err().problem,
+            verify_chat(dir.path(), None).unwrap_err().problem,
             Problem::Missing
         );
         assert!(verify(dir.path()).is_ok());
 
         let speech_only = provision(&ggml(51_865), |_| {});
         assert_eq!(
-            verify_chat(speech_only.path()).unwrap_err().problem,
+            verify_chat(speech_only.path(), None).unwrap_err().problem,
             Problem::Incompatible
         );
         let wrong = provision_chat(b"bukan-gguf");
         assert_eq!(
-            verify_chat(wrong.path()).unwrap_err().problem,
+            verify_chat(wrong.path(), None).unwrap_err().problem,
             Problem::Incompatible
         );
         let altered = provision_chat(b"GGUFisi-model");
         std::fs::write(altered.path().join("e.onnx"), b"Embedding").unwrap();
         assert_eq!(
-            verify_chat(altered.path()).unwrap_err().problem,
+            verify_chat(altered.path(), None).unwrap_err().problem,
             Problem::Corrupt
         );
+    }
+
+    /// Dua model bahasa di manifest: `FSA_CHAT_MODEL` memilih, tanpa pilihan yang pertama dipakai.
+    #[test]
+    fn the_language_model_is_chosen_by_name_or_size_alias() {
+        let dir = provision_chat(b"GGUF-empat-b");
+        let mut manifest = read(dir.path()).unwrap();
+        for entry in manifest.models.iter_mut().filter(|m| m.role == "llm") {
+            entry.name = "qwen-4b-instruct".into();
+        }
+        let small = b"GGUF-dua-b";
+        let mut second = entry("llm", "gguf", "kecil.gguf", small);
+        second.name = "qwen-2b-instruct".into();
+        manifest.models.push(second);
+        std::fs::write(dir.path().join("kecil.gguf"), small).unwrap();
+        std::fs::write(
+            dir.path().join("manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let chosen = |wanted: Option<&str>| verify_chat(dir.path(), wanted).map(|c| c.llm.name);
+        assert_eq!(chosen(None).unwrap(), "qwen-4b-instruct");
+        assert_eq!(chosen(Some("")).unwrap(), "qwen-4b-instruct");
+        assert_eq!(chosen(Some("4b")).unwrap(), "qwen-4b-instruct");
+        assert_eq!(chosen(Some("2B")).unwrap(), "qwen-2b-instruct");
+        assert_eq!(
+            chosen(Some(" Qwen-2b-Instruct ")).unwrap(),
+            "qwen-2b-instruct"
+        );
+
+        let unknown = chosen(Some("9b")).unwrap_err();
+        assert_eq!(unknown.problem, Problem::Incompatible);
+        assert!(
+            unknown.detail.contains("qwen-2b-instruct"),
+            "{}",
+            unknown.detail
+        );
+        // "qwen" ada di kedua nama: tidak boleh menebak.
+        let ambiguous = chosen(Some("qwen")).unwrap_err();
+        assert!(
+            ambiguous.detail.contains("ambiguous"),
+            "{}",
+            ambiguous.detail
+        );
+
+        // Berkas model yang dipilih yang menentukan "belum dipasang", bukan model lain.
+        std::fs::remove_file(dir.path().join("kecil.gguf")).unwrap();
+        assert!(language_model_missing(dir.path(), Some("2b")));
+        assert!(!language_model_missing(dir.path(), Some("4b")));
+        assert_eq!(chosen(Some("2b")).unwrap_err().problem, Problem::Missing);
+    }
+
+    /// Installer tidak membawa model bahasa: manifest tetap memuatnya, berkasnya yang belum ada.
+    /// Pesannya harus menunjuk tempat mengunduh, bukan hanya "tidak ditemukan".
+    #[test]
+    fn a_language_model_that_was_not_installed_says_where_to_get_it() {
+        let dir = provision_chat(b"GGUFisi-model");
+        std::fs::remove_file(dir.path().join("m.gguf")).unwrap();
+        let e = verify_chat(dir.path(), None).unwrap_err();
+        assert_eq!(e.problem, Problem::Missing);
+        assert_eq!(e.problem.reason(), "model_not_provisioned");
+        assert!(e.detail.contains("uji"), "{}", e.detail); // `source` dari entri manifest
+        assert!(e.detail.contains("sha256"), "{}", e.detail);
+        // Hanya chatbot yang terpengaruh.
+        assert!(verify(dir.path()).is_ok());
+        assert!(language_model_missing(dir.path(), None));
+        // Berkas ada tetapi rusak itu kerusakan, bukan "belum dipasang".
+        std::fs::write(dir.path().join("m.gguf"), b"GGUFrusak").unwrap();
+        assert!(!language_model_missing(dir.path(), None));
+        // Folder tanpa manifest bukan "belum dipasang" juga.
+        assert!(!language_model_missing(
+            Path::new("/tidak/ada/sama/sekali"),
+            None
+        ));
     }
 
     const TTS: [(&str, &str, &str); 8] = [

@@ -12,7 +12,7 @@ const SPEC: &str = include_str!("openapi.json");
 const INITIALIZER: &str = include_str!("swagger-initializer.js");
 
 /// Spesifikasi dengan versi program dan path sesuai `FSA_API_PREFIX`.
-fn spec(prefix: &str) -> Value {
+pub(super) fn spec(prefix: &str) -> Value {
     let mut spec: Value = serde_json::from_str(SPEC).expect("openapi.json tertanam sah");
     spec["info"]["version"] = env!("CARGO_PKG_VERSION").into();
     if let Some(paths) = spec["paths"].as_object_mut() {

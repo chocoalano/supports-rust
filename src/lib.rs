@@ -7,6 +7,7 @@ pub mod doctor;
 pub mod engine;
 pub mod envfile;
 pub mod error;
+pub mod face;
 pub mod http;
 pub mod manifest;
 pub mod monitor;

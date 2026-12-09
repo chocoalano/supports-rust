@@ -17,6 +17,56 @@ impl std::fmt::Debug for ApiKey {
     }
 }
 
+/// Batas pekerjaan aktif dan antreannya (lihat `admission::Gate`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GateSettings {
+    pub max_concurrent: usize,
+    pub queue_depth: usize,
+    /// Nol berarti menunggu tanpa batas.
+    pub queue_timeout: Duration,
+}
+
+/// Face (opencv_sface). Nama bidang mengikuti `FaceSettings` di layanan Go.
+#[derive(Debug, Clone)]
+pub struct FaceSettings {
+    /// `FSA_FACE_ENABLED`: bila mati, rute wajah menjawab 503 `disabled`.
+    pub enabled: bool,
+    /// `FSA_FACE_MODEL_DIR`; bawaannya `<FSA_MODEL_DIR>/face`. Model wajah tidak ikut installer.
+    pub model_dir: Option<PathBuf>,
+    pub license_ack: String,
+    pub min_det_score: f64,
+    pub min_face_pixels: u32,
+    pub yunet_nms: f64,
+    pub yunet_top_k: u32,
+    /// Nol berarti bawaan pustaka.
+    pub engine_threads: usize,
+    /// `FSA_ORT_LIBRARY`: pustaka ONNX Runtime 1.23.x, bawaan `lib/libonnxruntime.{dylib,so}`
+    /// (`onnxruntime.dll` di Windows) di folder paket.
+    pub ort_library: PathBuf,
+    pub warm_up: bool,
+    pub min_match_floor: f64,
+    pub match_threshold: f64,
+    pub frame_threshold: f64,
+    pub min_match_ratio: f64,
+    pub top_k_ratio: f64,
+    pub top_k_min_frames: usize,
+    pub min_frames_face: usize,
+    pub band: f64,
+    pub image_top_k: usize,
+    pub min_ref_matches: usize,
+    pub min_ref_images: usize,
+    pub max_ref_images: usize,
+    pub cohesion_thresh: f64,
+    pub max_image_bytes: u64,
+    pub image_max_side: u32,
+    pub image_max_pixels: u64,
+    pub image_types: Vec<String>,
+    pub best_frame_side: u32,
+    pub best_frame_quality: u8,
+    pub gate: GateSettings,
+    pub max_buffered_bytes: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub debug: bool,
@@ -54,6 +104,9 @@ pub struct Settings {
     pub tts_max_text_chars: usize,
 
     pub chat_enabled: bool,
+    /// `FSA_CHAT_MODEL`: model bahasa dari manifest (nama lengkap atau bagian namanya, misalnya
+    /// `2b`). Kosong: yang pertama di manifest.
+    pub chat_model: Option<String>,
     /// Menyimpan pertanyaan yang belum terjawab untuk admin.
     pub unanswered_enabled: bool,
     /// Kemiripan minimum agar sebuah potongan dokumen dianggap menjawab.
@@ -65,6 +118,8 @@ pub struct Settings {
     pub chat_threads: usize,
     pub kb_dir: PathBuf,
     pub llm_server: PathBuf,
+
+    pub face: FaceSettings,
 }
 
 /// Diukur pada multilingual-e5-small dengan pertanyaan Indonesia: skornya berhimpit di atas.
@@ -199,6 +254,9 @@ impl Settings {
             "lib/libonnxruntime.so"
         };
         let temp = std::env::temp_dir();
+        let model_dir = base.join(p.string("FSA_MODEL_DIR", "models"));
+        let ort_library = base.join(p.string("FSA_ORT_LIBRARY", runtime));
+        let face = p.face(base, &model_dir, &ort_library);
         let settings = Settings {
             debug,
             api_prefix: p
@@ -212,8 +270,8 @@ impl Settings {
             docs_enabled: p.boolean("FSA_DOCS_ENABLED", true),
             api_keys,
             rate_limit_per_minute: p.number("FSA_RATE_LIMIT_PER_MINUTE", 60u32),
-            model_dir: base.join(p.string("FSA_MODEL_DIR", "models")),
-            ort_library: base.join(p.string("FSA_ORT_LIBRARY", runtime)),
+            model_dir,
+            ort_library,
             temp_dir: base.join(p.string("FSA_TEMP_DIR", &temp.to_string_lossy())),
             shutdown_timeout: p.seconds("FSA_SHUTDOWN_TIMEOUT_SECONDS", 120.0),
             stt_enabled: p.boolean("FSA_STT_ENABLED", true),
@@ -242,6 +300,7 @@ impl Settings {
             tts_default_voice,
             tts_max_text_chars,
             chat_enabled: p.boolean("FSA_CHAT_ENABLED", true),
+            chat_model: p.raw("FSA_CHAT_MODEL"),
             unanswered_enabled: p.boolean("FSA_UNANSWERED_ENABLED", true),
             chat_threshold,
             chat_fallback: p.string("FSA_CHAT_FALLBACK", DEFAULT_FALLBACK),
@@ -250,12 +309,25 @@ impl Settings {
             chat_threads,
             kb_dir: base.join(p.string("FSA_KB_DIR", "kb")),
             llm_server: base.join(p.string("FSA_LLM_SERVER", llm_server)),
+            face,
         };
         if p.problems.is_empty() {
             Ok(settings)
         } else {
             Err(ConfigError(p.problems))
         }
+    }
+}
+
+const MIB: u64 = 1 << 20;
+
+impl Settings {
+    /// Batas badan `/face/verify-image`: gambar uji, semua gambar acuan, dan bingkai multipart.
+    pub fn max_face_image_request_bytes(&self) -> u64 {
+        let f = &self.face;
+        (f.max_ref_images as u64 + 1)
+            .saturating_mul(f.max_image_bytes)
+            .saturating_add(MIB)
     }
 }
 
@@ -347,6 +419,121 @@ impl Parser<'_> {
         }
     }
 
+    /// Angka berhingga, boleh negatif (ambang kemiripan kosinus).
+    fn finite(&mut self, name: &str, default: f64) -> f64 {
+        let Some(value) = self.raw(name) else {
+            return default;
+        };
+        match value.parse::<f64>() {
+            Ok(v) if v.is_finite() => v,
+            _ => {
+                self.fail(name, "must be a finite number");
+                default
+            }
+        }
+    }
+
+    fn enumerated(&mut self, name: &str, default: &str, allowed: &[&str]) -> String {
+        match self.raw(name) {
+            Some(v) if allowed.contains(&v.as_str()) => v,
+            Some(_) => {
+                self.fail(name, &format!("must be one of {}", allowed.join("|")));
+                default.to_string()
+            }
+            None => default.to_string(),
+        }
+    }
+
+    /// Path relatif diselesaikan terhadap folder paket; yang absolut dibiarkan.
+    fn path(&self, name: &str, base: &Path) -> Option<PathBuf> {
+        self.raw(name).map(|path| base.join(path))
+    }
+
+    fn gate(
+        &mut self,
+        concurrent: (&str, usize),
+        queued: (&str, usize),
+        timeout: (&str, f64),
+    ) -> GateSettings {
+        GateSettings {
+            max_concurrent: self.number(concurrent.0, concurrent.1),
+            queue_depth: self.number(queued.0, queued.1),
+            queue_timeout: self.seconds(timeout.0, timeout.1),
+        }
+    }
+
+    fn face(&mut self, base: &Path, model_dir: &Path, ort_library: &Path) -> FaceSettings {
+        self.enumerated("FSA_FACE_PROVIDER", "opencv_sface", &["opencv_sface"]);
+        let match_threshold = self.finite("FSA_MATCH_THRESHOLD", 0.35);
+        // Ambang frame mengikuti ambang cocok hanya bila itu diisi eksplisit.
+        let frame_default = if self.raw("FSA_MATCH_THRESHOLD").is_some() {
+            match_threshold
+        } else {
+            0.35
+        };
+        let face = FaceSettings {
+            enabled: self.boolean("FSA_FACE_ENABLED", true),
+            model_dir: Some(
+                self.path("FSA_FACE_MODEL_DIR", base)
+                    .unwrap_or_else(|| model_dir.join("face")),
+            ),
+            license_ack: self.string("FSA_FACE_MODEL_LICENSE_ACK", ""),
+            min_det_score: self.finite("FSA_MIN_DET_SCORE", 0.85),
+            min_face_pixels: self.number("FSA_MIN_FACE_PIXELS", 40),
+            yunet_nms: self.finite("FSA_YUNET_NMS_THRESHOLD", 0.3),
+            yunet_top_k: self.number("FSA_YUNET_TOP_K", 50),
+            engine_threads: self.number("FSA_FACE_ENGINE_THREADS", 0),
+            ort_library: ort_library.to_path_buf(),
+            warm_up: self.boolean("FSA_WARM_UP_ON_STARTUP", true),
+            min_match_floor: self.finite("FSA_MIN_MATCH_THRESHOLD", 0.285),
+            match_threshold,
+            frame_threshold: self.finite("FSA_FRAME_MATCH_THRESHOLD", frame_default),
+            min_match_ratio: self.finite("FSA_MIN_MATCH_RATIO", 0.6),
+            top_k_ratio: self.finite("FSA_TOP_K_RATIO", 0.3),
+            top_k_min_frames: self.number("FSA_TOP_K_MIN_FRAMES", 3),
+            min_frames_face: self.number("FSA_MIN_FRAMES_WITH_FACE", 3),
+            band: self.finite("FSA_INCONCLUSIVE_BAND", 0.02),
+            image_top_k: self.number("FSA_IMAGE_TOP_K_REFERENCES", 3),
+            min_ref_matches: self.number("FSA_MIN_REFERENCE_MATCHES", 3),
+            min_ref_images: self.number("FSA_MIN_REFERENCE_IMAGES", 5),
+            max_ref_images: self.number("FSA_MAX_REFERENCE_IMAGES", 5),
+            cohesion_thresh: self.finite("FSA_REFERENCE_COHESION_THRESHOLD", 0.35),
+            max_image_bytes: self.number("FSA_MAX_IMAGE_BYTES", 8 * MIB),
+            image_max_side: self.number("FSA_IMAGE_MAX_SIDE", 1600),
+            image_max_pixels: self.number("FSA_IMAGE_MAX_PIXELS", 100_000_000),
+            image_types: self.list(
+                "FSA_ALLOWED_IMAGE_TYPES",
+                &["image/jpeg", "image/png", "image/webp", "image/bmp"],
+            ),
+            best_frame_side: self.number("FSA_BEST_FRAME_MAX_SIDE", 640),
+            best_frame_quality: self.number("FSA_BEST_FRAME_QUALITY", 85),
+            gate: self.gate(
+                ("FSA_MAX_CONCURRENT_INFERENCES", 2),
+                ("FSA_FACE_MAX_QUEUED", 200),
+                ("FSA_INFERENCE_QUEUE_TIMEOUT_SECONDS", 20.0),
+            ),
+            max_buffered_bytes: self.number("FSA_FACE_MAX_BUFFERED_BYTES", 256 * MIB),
+        };
+        if face.gate.max_concurrent < 1 {
+            self.fail("FSA_MAX_CONCURRENT_INFERENCES", "must be 1 or more");
+        }
+        // Ukuran seluruh permintaan adalah kelipatan ini; satu gigabita masih muat.
+        if face.max_image_bytes == 0 || face.max_image_bytes > 1 << 30 {
+            self.fail(
+                "FSA_MAX_IMAGE_BYTES",
+                "must be more than 0 and at most 1073741824",
+            );
+        }
+        // K = max(ini, ceil(rasio * n)): nol dengan rasio nol membuat rerata 0/0.
+        if face.top_k_min_frames < 1 {
+            self.fail("FSA_TOP_K_MIN_FRAMES", "must be 1 or more");
+        }
+        if face.max_buffered_bytes == 0 {
+            self.fail("FSA_FACE_MAX_BUFFERED_BYTES", "must be more than 0");
+        }
+        face
+    }
+
     /// `label:key,label2:key2`; key tanpa label diberi label "default".
     fn api_keys(&mut self) -> Vec<ApiKey> {
         let mut keys: Vec<ApiKey> = Vec::new();
@@ -398,6 +585,13 @@ mod tests {
         assert!(s.stt_enabled && s.vad_filter && s.cpu_threads >= 1);
         assert_eq!(s.default_language, None);
         assert!(s.api_keys.is_empty());
+    }
+
+    #[test]
+    fn the_chat_model_is_optional_and_taken_as_written() {
+        assert_eq!(load(&[]).unwrap().chat_model, None);
+        let s = load(&[("FSA_CHAT_MODEL", "2b")]).unwrap();
+        assert_eq!(s.chat_model.as_deref(), Some("2b"));
     }
 
     #[test]

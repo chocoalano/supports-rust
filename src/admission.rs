@@ -1,7 +1,7 @@
 //! Batas pekerjaan aktif dan antreannya.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -35,7 +35,14 @@ impl Gate {
         }
     }
 
-    fn refusal(&self) -> ApiError {
+    /// Tidak ada slot kosong dan antrean penuh: yang berikutnya ditolak.
+    pub fn full(&self) -> bool {
+        self.slots.available_permits() == 0
+            && self.waiting.load(Ordering::SeqCst) >= self.queue_depth
+    }
+
+    /// Jawaban gerbang yang penuh.
+    pub fn refusal(&self) -> ApiError {
         ApiError::busy((self.queue_timeout.as_secs_f64().ceil() as u64).max(1))
     }
 
@@ -58,6 +65,48 @@ impl Gate {
                 .map_err(|_| self.refusal())?
         };
         permit.map_err(|_| ApiError::internal())
+    }
+}
+
+/// Batas byte permintaan yang ditahan sekaligus di memori (`admission.Budget` Go).
+pub struct Budget {
+    max: u64,
+    used: Arc<Mutex<u64>>,
+}
+
+/// Cadangan byte; dikembalikan saat dijatuhkan.
+pub struct Reserved {
+    bytes: u64,
+    used: Arc<Mutex<u64>>,
+}
+
+impl Drop for Reserved {
+    fn drop(&mut self) {
+        let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
+        *used = used.saturating_sub(self.bytes);
+    }
+}
+
+impl Budget {
+    pub fn new(max: u64) -> Self {
+        Self {
+            max,
+            used: Arc::default(),
+        }
+    }
+
+    /// Memesan `bytes`, atau `None` bila tidak ada tempat. Permintaan yang lebih besar dari seluruh
+    /// anggaran tetap masuk selagi tidak ada yang lain, supaya tidak ditolak selamanya.
+    pub fn take(&self, bytes: u64) -> Option<Reserved> {
+        let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
+        if *used > 0 && used.saturating_add(bytes) > self.max {
+            return None;
+        }
+        *used = used.saturating_add(bytes);
+        Some(Reserved {
+            bytes,
+            used: self.used.clone(),
+        })
     }
 }
 
@@ -115,5 +164,45 @@ mod tests {
         settle().await;
         drop(held);
         next.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn full_reports_when_the_next_caller_would_be_refused() {
+        let gate = gate(0, 1000);
+        assert!(!gate.full());
+        let held = gate.acquire().await.unwrap();
+        assert!(gate.full());
+        assert_eq!(gate.refusal().code, "busy");
+        drop(held);
+        assert!(!gate.full());
+        // Dengan antrean, gerbang baru penuh setelah antreannya terisi.
+        let gate = Arc::new(Gate::new(1, 1, Duration::from_secs(10)));
+        let held = gate.acquire().await.unwrap();
+        assert!(!gate.full());
+        let waiting = tokio::spawn({
+            let gate = gate.clone();
+            async move { gate.acquire().await.map(drop) }
+        });
+        settle().await;
+        assert!(gate.full());
+        drop(held);
+        waiting.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn budget_refuses_what_does_not_fit_but_never_the_only_request() {
+        let budget = Budget::new(100);
+        let first = budget.take(60).unwrap();
+        assert!(budget.take(50).is_none());
+        let second = budget.take(40).unwrap();
+        drop(first);
+        assert!(budget.take(61).is_none());
+        assert!(budget.take(60).is_some());
+        drop(second);
+        // Lebih besar dari seluruh anggaran, tetapi sendirian: boleh masuk.
+        let big = budget.take(500).unwrap();
+        assert!(budget.take(1).is_none());
+        drop(big);
+        assert!(budget.take(100).is_some());
     }
 }

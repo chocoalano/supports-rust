@@ -19,6 +19,7 @@ use crate::engine::{Engine, EngineError, Recognition, Segment};
 use crate::testutil::{sine, wav16};
 
 mod chat;
+mod face;
 mod quiz;
 mod roleplay;
 mod trainer;

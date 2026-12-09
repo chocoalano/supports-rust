@@ -5,7 +5,9 @@ Dipakai di mesin build/CI (bukan di host pengguna).
 
   fetch_assets.py runtime [--target TRIPLE] [--out vendor/onnxruntime]
       (llama-server diletakkan di vendor/llama/TRIPLE)
-  fetch_assets.py models [--out models]
+  fetch_assets.py models [--out models] [--llm default|all|none|2b]
+  fetch_assets.py face-models [--out models/face]
+      (model wajah YuNet + SFace; dipasang operator, tidak ikut installer)
 """
 
 import argparse
@@ -146,7 +148,24 @@ def llama(target: str, out: Path) -> None:
     print(f"llama.cpp {LOCK['llama_cpp']['version']} -> {dest}")
 
 
-def models(out: Path) -> None:
+def wanted_llm(model: dict, entries: list[dict], choice: str) -> bool:
+    llms = [m for m in entries if m["role"] == "llm"]
+    if choice == "all":
+        return True
+    if choice == "none":
+        return False
+    if choice == "default":
+        return model is llms[0]
+    exact = [m for m in llms if m["name"].lower() == choice.lower()]
+    hits = exact or [m for m in llms if choice.lower() in m["name"].lower().split("-")]
+    if len(hits) != 1:
+        sys.exit(f"--llm {choice}: pilihan tidak jelas; tersedia: {', '.join(m['name'] for m in llms)}")
+    return model is hits[0]
+
+
+def models(out: Path, llm: str = "default") -> None:
+    """`llm`: `default` mengunduh model bahasa pertama saja, `all` semuanya, `none` tidak satu pun,
+    atau satu nama/bagian nama (`2b`). Manifest selalu memuat semua varian."""
     version = next(
         line.split('"')[1]
         for line in (ROOT / "Cargo.toml").read_text(encoding="utf-8").splitlines()
@@ -154,6 +173,8 @@ def models(out: Path) -> None:
     )
     entries = LOCK["models"]["release"]
     for model in entries:
+        if model["role"] == "llm" and not wanted_llm(model, entries, llm):
+            continue
         download(model["source"], model["sha256"], out / model["file"])
     manifest = {
         "schema": 1,
@@ -164,18 +185,35 @@ def models(out: Path) -> None:
     print(f"model rilis -> {out}")
 
 
+def face_models(out: Path) -> None:
+    """Model kemiripan wajah. Tidak masuk `models/manifest.json`, sehingga tidak ikut installer."""
+    entry = LOCK["face_models"]
+    for model in entry["files"]:
+        download(model["source"], model["sha256"], out / model["file"])
+        if (out / model["file"]).stat().st_size != model["size"]:
+            sys.exit(f"ukuran tidak cocok untuk {model['file']}")
+    print(f"model wajah {entry['id']} -> {out}")
+    print(
+        "Pengingat: layanan menolak permintaan wajah sampai FSA_FACE_MODEL_LICENSE_ACK diisi; "
+        "nilainya ada di packaging/BACA-DULU.md."
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["runtime", "models"])
+    parser.add_argument("what", choices=["runtime", "models", "face-models"])
     parser.add_argument("--target")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--llm", default="default", help="model bahasa yang diunduh: default, all, none, atau nama/bagian nama (2b)")
     args = parser.parse_args()
     if args.what == "runtime":
         target = args.target or host_target()
         runtime(target, args.out or ROOT / "vendor" / "onnxruntime")
         llama(target, ROOT / "vendor" / "llama")
+    elif args.what == "face-models":
+        face_models(args.out or ROOT / "models" / "face")
     else:
-        models(args.out or ROOT / "models")
+        models(args.out or ROOT / "models", args.llm)
 
 
 if __name__ == "__main__":

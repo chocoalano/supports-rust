@@ -328,7 +328,7 @@ fn a_disconnected_client_frees_the_only_slot() {
 #[ignore = "butuh model rilis"]
 fn the_real_embedding_finds_the_right_article_and_rejects_other_topics() {
     let runtime = vad::load_runtime(&runtime_library()).unwrap();
-    let models = manifest::verify_chat(&root().join("models")).unwrap();
+    let models = manifest::verify_chat(&root().join("models"), None).unwrap();
     let embedder = E5::load(runtime, &models).unwrap();
     let kb = tempfile::tempdir().unwrap();
     let assistant = Assistant::new(

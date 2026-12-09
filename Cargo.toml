@@ -15,6 +15,8 @@ path = "src/main.rs"
 axum = { version = "0.8.9", features = ["multipart"] }
 clap = { version = "4.6.10", features = ["derive"] }
 # 5.13.0 adalah rilis terakhir yang tidak memaksa ONNX Runtime 1.24, yang tidak punya paket macOS Intel.
+# Dekoder murni Rust; hanya format yang diterima API wajah (tanpa rayon, tanpa avif/tiff/exr).
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif"] }
 fastembed = { version = "=5.13.0", default-features = false, features = ["ort-load-dynamic"] }
 futures-util = "0.3.34"
 getrandom = "0.4.4"
@@ -49,6 +51,9 @@ panic = "unwind"
 
 # Tanpa optimasi, memeriksa password pada build debug memakan beberapa detik.
 # Tanpa optimasi, memeriksa checksum model 1 GB pada build debug memakan waktu lama.
+[profile.dev.package.image]
+opt-level = 2
+
 [profile.dev.package.sha2]
 opt-level = 3
 
@@ -60,6 +65,9 @@ opt-level = 3
 
 [dev-dependencies]
 http-body-util = "0.1.5"
+jsonschema = { version = "0.65.0", default-features = false }
+# Pembangkit masukan uji (tests/support/inputs.rs): JPEG baseline/progresif dan subsampling kroma.
+jpeg-encoder = "0.7.1"
 tower = { version = "0.5.3", features = ["util"] }
 
 # Biner ujinya sekaligus menjadi llama-server tiruan.

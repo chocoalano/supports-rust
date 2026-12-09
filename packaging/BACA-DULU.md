@@ -2,7 +2,8 @@
 
 Layanan transkripsi suara, text-to-speech, chatbot customer service, dan pelatih karyawan,
 semuanya lokal (CPU). Tidak memerlukan
-Python, Cargo, CMake, atau compiler, dan tidak membuka koneksi ke internet.
+Python, Cargo, CMake, atau compiler. Saat berjalan layanan tidak membuka koneksi ke internet;
+satu-satunya unduhan adalah model bahasa chatbot yang Anda pasang sekali (lihat di bawah).
 
 ## Syarat host
 
@@ -13,8 +14,12 @@ Python, Cargo, CMake, atau compiler, dan tidak membuka koneksi ke internet.
 | `aarch64-apple-darwin` | macOS 15, Apple Silicon | arm64 |
 | `x86_64-apple-darwin` | macOS 15, Intel | AVX2, FMA, F16C, BMI2 |
 
-RAM bebas yang disarankan: 4 GB dengan chatbot, 2 GB tanpa chatbot (angka chatbot masih
-perkiraan, belum diukur). Disk: sekitar 3 GB untuk program dan model.
+RAM bebas yang disarankan: 6 GB dengan chatbot, 2 GB tanpa chatbot. Pada Apple Silicon,
+`llama-server` (Qwen3.5-4B) terukur sekitar 3,3 GB setelah beberapa pertanyaan; sisanya
+perkiraan untuk transkripsi dan embedding. Disk: sekitar 1 GB untuk program dan model, ditambah
+2,74 GB untuk model bahasa chatbot.
+Pertanyaan chatbot pertama setelah mulai menunggu sekitar setengah menit (model dimuat);
+berikutnya beberapa detik.
 
 Windows juga membutuhkan **Microsoft Visual C++ Redistributable 2015-2022 (x64)**; jalankan
 `periksa-prasyarat.ps1`. Linux (pemasangan manual) membutuhkan `libgomp1` dan `libssl3`;
@@ -27,7 +32,9 @@ paket `.deb` memasangnya sendiri.
    - macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing`
    - Windows: `Get-FileHash <arsip> -Algorithm SHA256` lalu cocokkan dengan `SHA256SUMS`
 2. Ekstrak arsip layanan. Ekstrak arsip model **di dalam folder hasil ekstrak**, sehingga
-   ada `models/manifest.json` di samping program.
+   ada `models/manifest.json` di samping program. Arsip model **tidak berisi model bahasa
+   chatbot** (2,74 GB; di atas batas 2 GiB GitHub Release): pasang dengan langkah "Model bahasa
+   chatbot" di bawah bila Anda memakai chatbot atau pelatih.
 3. Salin `esas.env.example` menjadi `esas.env` dan isi `FSA_API_KEYS`.
 4. Periksa: `./esas-supports doctor` (Windows: `.\esas-supports.exe doctor`).
 5. Jalankan: `./esas-supports serve`.
@@ -41,6 +48,51 @@ paket `.deb` memasangnya sendiri.
    ```
 
 Hanya **WAV** (PCM 8/16/24/32-bit atau float) yang diterima.
+
+## Model bahasa chatbot (dipasang terpisah)
+
+Installer dan arsip rilis tidak membawa model bahasa (Qwen3.5-4B, 2,74 GB). Transkripsi, suara,
+dan fitur lain jalan tanpanya; chatbot dan pelatih menjawab `503 chat_unavailable` dengan
+`details.reason` `model_not_provisioned` sampai model dipasang. Pasang sekali, butuh internet
+hanya saat itu:
+
+- macOS / Linux (folder program: `/Applications/ESAS Supports.app/Contents/Resources/service`
+  di macOS, `/opt/esas-supports` di Linux; atau folder arsip yang Anda ekstrak):
+
+  ```bash
+  sudo sh pasang-model-bahasa.sh
+  ```
+
+- Windows (PowerShell **sebagai Administrator**, di `C:\Program Files\ESAS Supports`):
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\pasang-model-bahasa.ps1
+  ```
+
+Skrip mengunduh dari Hugging Face (revisi terkunci), memeriksa ukuran dan SHA-256, lalu
+menaruh berkas di `models/`. Unduhan di macOS/Linux bisa dilanjutkan bila terputus. Layanan
+memeriksa SHA-256 yang sama setiap kali memuat model, jadi berkas yang rusak atau salah
+ditolak. Untuk host tanpa internet, unduh berkasnya di komputer lain (alamatnya tertulis di
+dalam skrip dan di `models/manifest.json`), salin ke `models/`, atau arahkan skrip ke cermin
+internal dengan `ESAS_LLM_URL`. Setelah itu mulai ulang layanan; pertanyaan chatbot pertama
+memuat model (sekitar setengah menit).
+
+### Memilih model bahasa
+
+Manifest memuat dua model bahasa: **4b** (Qwen3.5-4B, 2,74 GB, bawaan, jawaban lebih baik) dan
+**2b** (Qwen3.5-2B, 1,28 GB, untuk mesin dengan RAM kecil). Pilih lewat `FSA_CHAT_MODEL` di
+`esas.env`, dengan nama lengkap (`qwen3.5-2b-instruct`) atau ukurannya (`2b`); kosong berarti
+model pertama (4b). Berkas model yang dipilih harus sudah terpasang:
+
+```bash
+ESAS_LLM=2b sudo -E sh pasang-model-bahasa.sh      # macOS / Linux
+powershell -ExecutionPolicy Bypass -File .\pasang-model-bahasa.ps1 -Model 2b   # Windows
+```
+
+Lalu isi `FSA_CHAT_MODEL=2b` dan mulai ulang layanan. Pilihan yang tidak dikenal atau berkasnya
+belum ada menjawab `503 chat_unavailable` dengan `details.reason` `model_incompatible` atau
+`model_not_provisioned`; nama yang tersedia tertulis di log layanan dan keluaran `esas-supports doctor`. Mengganti model tidak
+mengubah basis pengetahuan; model hanya menyusun kalimat dari sumber yang sudah ditemukan.
 
 ## Chatbot customer service
 
@@ -148,6 +200,35 @@ Yang perlu diketahui:
   soal, dan melihat jawaban acuan. Aplikasi untuk karyawan sebaiknya memanggil layanan ini
   lewat server Anda.
 
+## Kemiripan wajah
+
+`POST /api/v1/face/verify-image` membandingkan **5 foto rujukan** (`images`, satu orang) dengan
+**satu foto tangkapan** (`image`) dan menjawab seberapa mirip orangnya: `score` (kosinus, makin
+tinggi makin mirip), `decision` (`match`, `no_match`, atau `inconclusive`), `passed`, ambang yang
+dipakai, dan laporan tiap foto rujukan. Isian opsional: `match_threshold` (-1 sampai 1) dan
+`include_capture` (mengembalikan foto yang diukur sebagai JPEG base64). Foto JPEG, PNG, WebP, atau
+BMP sampai 8 MiB. Bentuk permintaan dan jawabannya sama dengan `supports-go`; tidak ada yang
+disimpan.
+
+Rute ini **hanya mengukur kemiripan**. Ia tidak menyatakan bahwa orangnya hadir: foto dari layar
+atau kertas bisa lolos. Pemanggil yang butuh bukti kehadiran harus memeriksanya dengan cara lain.
+
+Model wajah (YuNet dan SFace, sekitar 39 MB) **tidak ikut installer**, karena syarat penggunaan
+data latihnya belum terverifikasi untuk pemakaian komersial. Operator memasangnya sendiri:
+
+1. Unduh model (SHA-256 diperiksa): `python3 scripts/fetch_assets.py face-models --out <folder>/models/face`.
+   Bawaannya layanan mencari di `models/face` di folder paket; ubah dengan `FSA_FACE_MODEL_DIR`.
+2. Setelah menimbang risiko lisensinya, isi di `esas.env`:
+   `FSA_FACE_MODEL_LICENSE_ACK=yunet-2023mar+sface-2021dec:training-data-terms-unverified-i-accept-the-risk`
+3. Mulai ulang layanan. `esas-supports doctor` melaporkan baris "kemiripan wajah"; baris itu
+   tidak memengaruhi status SIAP.
+
+Selama model atau pernyataan di atas belum ada, rute ini menjawab `503 engine_unavailable` dan
+`details.reason` menyebut yang kurang (`license_ack_missing`, `model_dir_missing`,
+`detector_file_missing`, ...). Transkripsi, suara, dan chatbot tetap berjalan. Model dimuat pada
+permintaan wajah pertama (beberapa detik), lalu tetap di memori. `FSA_FACE_ENABLED=false`
+mematikan rute ini. Ambang dan batas lain ada di bagian wajah pada `esas.env.example`.
+
 ## Diagnosa
 
 `doctor` keluar dengan kode 0 bila semua sehat, selain itu 1. `doctor --json` untuk mesin.
@@ -156,7 +237,7 @@ Kode `reason` yang sama muncul di `/api/v1/speech/ready`:
 | reason | Arti | Tindakan |
 |---|---|---|
 | `loading` | Model sedang dimuat | Tunggu |
-| `model_not_provisioned` | Model tidak ada | Ekstrak arsip model ke folder program |
+| `model_not_provisioned` | Model tidak ada | Ekstrak arsip model ke folder program; untuk chatbot, jalankan `pasang-model-bahasa` |
 | `model_not_verified` | Ukuran/SHA-256 tidak cocok (rusak) | Ekstrak ulang arsip model yang terverifikasi |
 | `model_incompatible` | Format atau versi model tidak cocok | Pakai arsip model dengan versi yang sama dengan layanan |
 | `engine_not_installed` | ONNX Runtime gagal dimuat | Ekstrak ulang arsip layanan; Windows: pasang VC++ Redistributable |

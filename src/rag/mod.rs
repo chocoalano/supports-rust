@@ -29,10 +29,11 @@ fn because<E: std::fmt::Display>(reason: &'static str) -> impl Fn(E) -> Unavaila
 
 /// Memeriksa model dan program model bahasa lalu memuat embedding. Tidak menulis apa pun.
 pub fn load_embedder(settings: &Settings) -> Result<(embed::E5, ChatModels), Unavailable> {
-    let models = manifest::verify_chat(&settings.model_dir).map_err(|e| Unavailable {
-        reason: e.problem.reason(),
-        detail: e.detail,
-    })?;
+    let models = manifest::verify_chat(&settings.model_dir, settings.chat_model.as_deref())
+        .map_err(|e| Unavailable {
+            reason: e.problem.reason(),
+            detail: e.detail,
+        })?;
     if !settings.llm_server.is_file() {
         return Err(Unavailable {
             reason: "llm_not_installed",

@@ -2,6 +2,8 @@
 
 mod chat;
 mod docs;
+mod face;
+pub mod face_form;
 mod form;
 mod kb;
 mod log;
@@ -22,11 +24,12 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router, middleware};
 use serde_json::json;
 
-use crate::admission::Gate;
+use crate::admission::{Budget, Gate};
 use crate::auth::{self, Authenticator, Limiter};
 use crate::config::Settings;
 use crate::engine::Engine;
 use crate::error::ApiError;
+use crate::face::engine::{FaceEngine, OrtEngine};
 use crate::rag::assistant::{Assistant, Generator};
 use crate::rag::session::Sessions;
 use crate::trainer::guide::Walk;
@@ -59,11 +62,27 @@ pub struct AppState {
     chat_gate: Gate,
     tts: RwLock<TtsState>,
     tts_gate: Gate,
+    /// Dimuat malas pada permintaan wajah pertama; layanan lain tidak menunggunya.
+    face: Arc<dyn FaceEngine>,
+    /// Inferensi wajah yang berjalan bersamaan dan antreannya.
+    face_gate: Gate,
+    /// Byte permintaan wajah yang ditahan di memori, diperiksa sebelum badan dibaca.
+    face_budget: Budget,
 }
 
 impl AppState {
     pub fn new(settings: Settings) -> Arc<Self> {
+        let face = Arc::new(OrtEngine::new(settings.face.clone()));
+        Self::with_face(settings, face)
+    }
+
+    /// Dengan mesin wajah sendiri; uji memakai mesin tiruan.
+    pub fn with_face(settings: Settings, face: Arc<dyn FaceEngine>) -> Arc<Self> {
+        let gate = &settings.face.gate;
         Arc::new(Self {
+            face_gate: Gate::new(gate.max_concurrent, gate.queue_depth, gate.queue_timeout),
+            face_budget: Budget::new(settings.face.max_buffered_bytes),
+            face,
             gate: Gate::new(
                 settings.max_concurrent,
                 settings.max_queued,
@@ -114,6 +133,10 @@ impl AppState {
 
     pub fn set_chat_failed(&self, reason: &'static str) {
         *self.chat.write().unwrap_or_else(|e| e.into_inner()) = ChatState::Failed(reason);
+    }
+
+    fn settings(&self) -> &Settings {
+        &self.settings
     }
 
     fn engine(&self) -> EngineState {
@@ -231,6 +254,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     let prefix = state.settings.api_prefix.clone();
     let path = |p: &str| format!("{prefix}{p}");
     let upload_limit = transcribe::body_limit(&state.settings) as usize;
+    let face_limit = state.settings.max_face_image_request_bytes() as usize;
     let docs = state.settings.docs_enabled.then(|| docs::router(&prefix));
     let api = Router::new()
         .route(&path("/health"), get(health))
@@ -296,6 +320,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             &path("/trainer/unanswered"),
             get(trainer::unanswered).delete(trainer::clear_unanswered),
+        )
+        .route(
+            &path("/face/verify-image"),
+            post(face::verify_image).layer(DefaultBodyLimit::max(face_limit)),
         )
         .route(
             &path("/chat"),

@@ -1,10 +1,10 @@
 # ESAS Supports (Rust)
 
-Layanan transkripsi, text-to-speech, chatbot customer service, dan pelatih karyawan, lokal
-berbasis CPU: Rust (API,
+Layanan transkripsi, text-to-speech, chatbot customer service, pelatih karyawan, dan kemiripan
+wajah, lokal berbasis CPU: Rust (API,
 konfigurasi, observabilitas) + `whisper.cpp` (transkripsi) + Silero VAD lewat ONNX Runtime.
 Chatbot (RAG) memakai embedding `multilingual-e5-small` lewat `fastembed` dan model bahasa
-Qwen3.5-2B yang dijalankan `llama-server` (llama.cpp) di loopback. Suara dibuat Supertonic 3
+Qwen3.5-4B yang dijalankan `llama-server` (llama.cpp) di loopback. Suara dibuat Supertonic 3
 (ONNX) dan dikirim sebagai MP3 (LAME). Lihat [PRD.md](PRD.md).
 
 Transkripsi menerima **WAV** saja. Kontrak STT mengikuti layanan lama; perbedaannya ada di
@@ -41,6 +41,22 @@ dan bisa menjawab dengan suara. Pelatih di `/api/v1/trainer`: tanya materi, pand
 kuis, latihan menjadi CS, koreksi chatbot, dan pertanyaan yang belum terjawab. Cara pakai:
 [packaging/BACA-DULU.md](packaging/BACA-DULU.md#pelatih).
 
+### Kemiripan wajah
+
+`POST /api/v1/face/verify-image` (5 foto rujukan + 1 foto tangkapan, `multipart/form-data`)
+menjawab skor kosinus dan keputusan `match`/`no_match`/`inconclusive`. Kontraknya mengikuti
+`supports-go`; yang dibawa baru foto-lawan-foto (klip video, liveness, dan OCR belum). Mesinnya
+YuNet + SFace lewat ONNX Runtime yang sama dengan VAD dan suara, tanpa OpenCV. Selisih skornya
+dari mesin Go diukur di [docs/evidence/face-score-delta.md](docs/evidence/face-score-delta.md).
+
+Model wajah **tidak ikut installer** dan layanan menolak permintaan wajah sampai operator
+memasangnya dan mengisi `FSA_FACE_MODEL_LICENSE_ACK`: lihat
+[packaging/BACA-DULU.md](packaging/BACA-DULU.md#kemiripan-wajah).
+
+```bash
+python3 scripts/fetch_assets.py face-models     # -> models/face (~39 MB, SHA-256 diperiksa)
+```
+
 ### Pemakaian CPU dan RAM
 
 Selama berjalan, layanan mencatat CPU dan RAM tiap 2 detik ke `penggunaan.csv` di folder
@@ -68,7 +84,7 @@ Di macOS, `python3` bawaan masih 3.9; ganti `python3` di bawah dengan misalnya `
 
 ```bash
 python3 scripts/fetch_assets.py runtime     # ONNX Runtime dan llama.cpp sesuai host -> vendor/
-python3 scripts/fetch_assets.py models      # Whisper, Silero, e5, Qwen, Supertonic -> models/ (~2,1 GB)
+python3 scripts/fetch_assets.py models      # Whisper, Silero, e5, Qwen, Supertonic -> models/ (~3,5 GB)
 cargo build --release --locked
 ```
 
@@ -92,6 +108,8 @@ cargo run --release -- serve
 ```bash
 cargo test --workspace                                       # unit, kontrak HTTP, CLI, panel
 cargo test --release --test native -- --ignored --test-threads=1   # model nyata
+FSA_TEST_MODEL_DIR=models/face FSA_ORT_LIBRARY=<libonnxruntime> \
+  cargo test --release --test face_engine --test face_verify_image --test face_lfw   # model wajah nyata (LFW_DIR untuk fotonya)
 cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check
 ```
 
@@ -107,6 +125,14 @@ python3 scripts/package.py service      # dist/esas-supports-rust-<v>-<target>.t
 python3 scripts/package.py models       # dist/esas-supports-rust-models-<v>.tar.gz
 python3 scripts/smoke.py --archive dist/<arsip> --models dist/<arsip model> --offline
 ```
+
+Model bahasa chatbot (Qwen3.5-4B, 2,74 GB) **tidak** ikut installer dan arsip model: berkas
+GitHub Release harus di bawah 2 GiB dan GGUF tidak bisa dimampatkan. Manifest tetap memuatnya,
+dan paket membawa `pasang-model-bahasa.sh`/`.ps1` (dibuat dari `deps/assets.lock.json`) yang
+mengunduh dan memeriksa SHA-256-nya. Model bahasa dipilih lewat `FSA_CHAT_MODEL` (`4b` bawaan, atau `2b`; nama lengkap
+di manifest juga bisa); `fetch_assets.py models --llm default|all|none|2b` mengatur apa yang diunduh. `--with-llm` pada `package.py models` dan `installer`
+menyertakannya untuk paket internal yang tidak diterbitkan ke GitHub. `smoke.py --llm-from models`
+memasangnya seperti operator; tanpa itu smoke memastikan chatbot melapor `model_not_provisioned`.
 
 `package.py` menolak binary yang bergantung pada pustaka di luar OS dasar, dan menulis
 `manifest.json`, SBOM CycloneDX, lisensi, serta `SHA256SUMS`.
