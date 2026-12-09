@@ -20,6 +20,37 @@ Lalu buka **ESAS Supports**, tekan **Start**, masukkan password, dan klik **Buka
 Di Swagger, tekan **Authorize** dan tempel API key (tab **Akses**, tombol **Salin**).
 Pemasangan tidak menyalakan layanan sendiri.
 
+## Cek berkas sebelum memasang
+
+Berkasnya besar, jadi bisa rusak saat diunduh atau disalin. Hitung checksum-nya:
+
+- Windows (PowerShell, berkas di folder Downloads):
+
+  ```powershell
+  Get-FileHash "$env:USERPROFILE\Downloads\esas-supports-*-setup*.exe" | Format-List Path, Hash
+  ```
+
+- macOS: `shasum -a 256 <berkas>`
+- Ubuntu: `sha256sum <berkas>`
+
+Buka `SHA256SUMS` dari halaman rilis yang sama (bisa dengan Notepad) dan cari baris dengan
+nama berkas Anda. Kedua nilainya harus sama persis; huruf besar atau kecil tidak berpengaruh.
+Bila berbeda, hapus berkas itu dan unduh ulang.
+
+## Bila pemasangan di Windows gagal: "The source file is corrupted"
+
+Pesan ini berarti isi installer yang sedang dibaca tidak sama dengan aslinya.
+
+1. Pilih **Cancel installation**. Jangan pilih **Skip this file**: pemasangan akan kehilangan
+   berkas itu, dan bila berkasnya model, fitur yang memakainya tidak jalan.
+2. Cek checksum seperti di atas.
+3. **Berbeda:** hapus installer, lalu unduh ulang langsung lewat browser di komputer itu,
+   tanpa download manager. Cek lagi sebelum memasang.
+4. **Sama tetapi tetap gagal:** kemungkinan masalahnya di komputer itu. Salin installer ke
+   drive lokal (bukan flashdisk), restart, dan coba lagi. Bila masih gagal, minta tim IT
+   memeriksa disk (`chkdsk C: /scan` dari Command Prompt administrator), RAM (**Windows
+   Memory Diagnostic**), dan riwayat antivirus.
+
 ## Suara dan pelatih
 
 - `POST /api/v1/speech/synthesize` mengubah teks menjadi MP3. Semua percakapan bisa ditanya
