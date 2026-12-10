@@ -32,6 +32,10 @@ Name: "{autodesktop}\ESAS Supports"; Filename: "{app}\esas-panel.exe"; Tasks: de
 [Run]
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Memasang Microsoft Visual C++..."
 Filename: "{app}\esas-panel.exe"; Parameters: "init"; StatusMsg: "Mendaftarkan layanan..."; Flags: runhidden
+; Komputer lain boleh menghubungi layanan, hanya di jaringan Private atau Domain. Aturannya
+; dihapus dulu supaya pembaruan tidak menggandakannya.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""ESAS Supports"""; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""ESAS Supports"" dir=in action=allow protocol=TCP profile=private,domain program=""{app}\esas-supports.exe"""; StatusMsg: "Membuka firewall..."; Flags: runhidden
 ; shellexec: jendela kontrol meminta hak administrator.
 Filename: "{app}\esas-panel.exe"; Description: "Buka ESAS Supports (tekan Start untuk menyalakan layanan)"; Flags: postinstall nowait skipifsilent shellexec
 
@@ -39,6 +43,7 @@ Filename: "{app}\esas-panel.exe"; Description: "Buka ESAS Supports (tekan Start 
 ; `net stop` menunggu sampai benar-benar berhenti, sehingga berkasnya bisa dihapus.
 Filename: "{sys}\net.exe"; Parameters: "stop ESASSupports /y"; Flags: runhidden; RunOnceId: "HentikanLayanan"
 Filename: "{sys}\sc.exe"; Parameters: "delete ESASSupports"; Flags: runhidden; RunOnceId: "HapusLayanan"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""ESAS Supports"""; Flags: runhidden; RunOnceId: "HapusFirewall"
 
 [UninstallDelete]
 Type: files; Name: "{app}\esas.env"

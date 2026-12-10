@@ -39,7 +39,7 @@ pub fn ensure_config(layout: &Layout) -> std::io::Result<bool> {
     let text = format!(
         "# Dibuat oleh ESAS Supports. Restart layanan setelah mengubah berkas ini.\n\
          FSA_API_KEYS=panel:{key}\n\
-         FSA_LISTEN_ADDR=127.0.0.1:8002\n\
+         FSA_LISTEN_ADDR=0.0.0.0:8002\n\
          FSA_STT_DEFAULT_LANGUAGE=id\n\
          FSA_STT_ALLOWED_LANGUAGES=id,en\n\
          FSA_LOG_FILE={log}\n\
@@ -83,7 +83,7 @@ fn add_knowledge_folder(layout: &Layout) -> std::io::Result<()> {
 pub fn read_endpoint(config: &Path) -> Endpoint {
     let values = parse_env_file(&std::fs::read_to_string(config).unwrap_or_default());
     let value = |name: &str| values.get(name).map(|v| v.trim()).filter(|v| !v.is_empty());
-    let listen = value("FSA_LISTEN_ADDR").unwrap_or("127.0.0.1:8002");
+    let listen = value("FSA_LISTEN_ADDR").unwrap_or("0.0.0.0:8002");
     let address = match listen.parse::<SocketAddr>() {
         // Alamat "semua antarmuka" dihubungi lewat loopback.
         Ok(a) if a.ip().is_unspecified() => format!("127.0.0.1:{}", a.port()),
@@ -129,6 +129,8 @@ mod tests {
         let values = crate::envfile::parse_env_file(&text);
         assert_eq!(values["FSA_LOG_FILE"], l.log_file.to_str().unwrap());
         assert_eq!(values["FSA_KB_DIR"], l.kb_dir.to_str().unwrap());
+        // Layanan bisa diakses komputer lain; panel sendiri menghubunginya lewat loopback.
+        assert_eq!(values["FSA_LISTEN_ADDR"], "0.0.0.0:8002");
         let endpoint = read_endpoint(&l.config_file);
         assert_eq!(endpoint.address, "127.0.0.1:8002");
         assert_eq!(endpoint.api_prefix, "/api/v1");

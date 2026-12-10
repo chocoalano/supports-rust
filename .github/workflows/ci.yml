@@ -203,6 +203,8 @@ jobs:
           $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log'
           if ($p.ExitCode -ne 0) { Write-Output "::error title=Installer gagal::exit $($p.ExitCode)"; exit 1 }
           $app = "$env:ProgramFiles\ESAS Supports"
+          netsh advfirewall firewall show rule name="ESAS Supports" | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=Firewall::aturan masuk tidak dibuat"; exit 1 }
           Copy-Item ci-panel\esas-panel-uji.exe $app
           python scripts/check_install.py --panel "$app\esas-panel.exe" --control "$app\esas-panel-uji.exe" --config "$app\esas.env" --window
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -211,6 +213,8 @@ jobs:
           Start-Sleep -Seconds 10
           sc.exe query ESASSupports | Out-Null
           if ($LASTEXITCODE -ne 1060) { Write-Output "::error title=Uninstall::layanan masih terdaftar"; exit 1 }
+          netsh advfirewall firewall show rule name="ESAS Supports" | Out-Null
+          if ($LASTEXITCODE -eq 0) { Write-Output "::error title=Uninstall::aturan firewall masih ada"; exit 1 }
           exit 0
       - name: Pasang, jalankan, hapus (Linux)
         if: runner.os == 'Linux'

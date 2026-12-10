@@ -199,7 +199,7 @@ impl Settings {
         };
 
         let debug = p.boolean("FSA_DEBUG", false);
-        let listen = p.string("FSA_LISTEN_ADDR", "127.0.0.1:8002");
+        let listen = p.string("FSA_LISTEN_ADDR", "0.0.0.0:8002");
         let listen_addr: SocketAddr = listen.parse().unwrap_or_else(|_| {
             p.fail("FSA_LISTEN_ADDR", "must be IP:port, e.g. 127.0.0.1:8002");
             SocketAddr::from(([127, 0, 0, 1], 8002))
@@ -743,9 +743,9 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_the_pilot_limits_on_loopback() {
+    fn defaults_are_the_pilot_limits_on_every_interface() {
         let s = load(&[]).unwrap();
-        assert_eq!(s.listen_addr.to_string(), "127.0.0.1:8002");
+        assert_eq!(s.listen_addr.to_string(), "0.0.0.0:8002");
         assert_eq!(s.api_prefix, "/api/v1");
         assert_eq!(s.max_audio_bytes, 100 * 1024 * 1024);
         assert_eq!(s.max_audio_seconds, 1800.0);
@@ -842,7 +842,9 @@ mod tests {
 
     #[test]
     fn debug_without_keys_is_only_allowed_on_loopback() {
-        assert!(load(&[("FSA_DEBUG", "true")]).is_ok());
+        assert!(load(&[("FSA_DEBUG", "true"), ("FSA_LISTEN_ADDR", "127.0.0.1:8002")]).is_ok());
+        // Bawaannya semua antarmuka, jadi tanpa key mode debug ditolak.
+        assert!(load(&[("FSA_DEBUG", "true")]).is_err());
         assert!(load(&[("FSA_DEBUG", "true"), ("FSA_LISTEN_ADDR", "0.0.0.0:8002")]).is_err());
     }
 

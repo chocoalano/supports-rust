@@ -49,6 +49,22 @@ paket `.deb` memasangnya sendiri.
 
 Hanya **WAV** (PCM 8/16/24/32-bit atau float) yang diterima.
 
+## Akses dari komputer lain
+
+Layanan mendengarkan di semua antarmuka (`FSA_LISTEN_ADDR=0.0.0.0:8002`). Dari komputer lain,
+buka `http://<IP-komputer-server>:8002/docs/`; API key tetap wajib. IP server dilihat dengan
+`ipconfig` (Windows), `ipconfig getifaddr en0` (macOS), atau `hostname -I` (Linux).
+
+- **Lalu lintasnya HTTP tanpa enkripsi**, termasuk API key. Pakai hanya di jaringan tepercaya;
+  jangan meneruskan port ini ke internet tanpa TLS/reverse proxy.
+- Windows: installer membuka firewall untuk jaringan **Private** dan **Domain**. Bila jaringan
+  server berstatus **Public**, ubah menjadi Private di Settings > Network.
+- Linux dengan `ufw` aktif: `sudo ufw allow from <subnet> to any port 8002 proto tcp`.
+- macOS dengan firewall aktif: izinkan `esas-supports` saat diminta.
+- Pemasangan yang diperbarui memakai `esas.env` lama. Bila isinya masih `127.0.0.1:8002`,
+  ganti menjadi `0.0.0.0:8002` lalu Restart.
+- Hanya komputer ini: isi `FSA_LISTEN_ADDR=127.0.0.1:8002`.
+
 ## Model bahasa chatbot (dipasang terpisah)
 
 Installer dan arsip rilis tidak membawa model bahasa (Qwen3.5-4B, 2,74 GB). Transkripsi, suara,
