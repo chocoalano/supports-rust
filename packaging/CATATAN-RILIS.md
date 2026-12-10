@@ -1,9 +1,21 @@
 **Pra-rilis untuk uji coba.** Belum melalui uji penerimaan di host target.
 
-Transkripsi suara, text-to-speech, chatbot customer service, dan pelatih karyawan lokal (CPU)
-dengan jendela kontrol, grafik
-pemakaian CPU/RAM, dan dokumentasi Swagger. Start, Stop, dan Restart dilindungi password
-(minta ke admin).
+Transkripsi suara, text-to-speech, chatbot customer service, pelatih karyawan, kemiripan wajah,
+dan OCR lokal (CPU) dengan jendela kontrol, grafik pemakaian CPU/RAM, dan dokumentasi Swagger.
+Start, Stop, dan Restart dilindungi password (minta ke admin).
+
+## Yang baru di 0.3.0
+
+- **Kemiripan wajah:** `POST /api/v1/face/verify-image` (mati sampai modelnya dipasang).
+- **OCR:** `POST /api/v1/ocr/extract` untuk PNG dan PDF (mati sampai diaktifkan).
+- Model bahasa chatbot menjadi Qwen3.5-4B, dipasang terpisah, dan bisa diganti lewat `FSA_CHAT_MODEL`.
+- Dokumentasi Swagger berbahasa Indonesia.
+- **Layanan bisa diakses komputer lain** (`0.0.0.0:8002`); installer Windows membuka firewall untuk
+  jaringan Private dan Domain. Lalu lintasnya HTTP tanpa enkripsi, jadi pakai di jaringan
+  tepercaya. Pemasangan lama tetap memakai `esas.env`-nya; lihat "Akses dari komputer lain" di
+  `BACA-DULU.md`.
+- Kolom opsional di formulir Swagger tidak lagi terisi otomatis. Sebelumnya `match_threshold`
+  terisi `1` sehingga semua wajah dinyatakan `no_match`, dan OCR hanya membaca halaman pertama.
 
 ## Pasang
 
@@ -80,6 +92,15 @@ Aplikasi belum ditandatangani:
 - macOS: setelah ditolak pertama kali, buka **System Settings > Privacy & Security** lalu
   **Open Anyway**.
 
+## Kemiripan wajah dan OCR
+
+Keduanya **belum aktif** setelah pemasangan, dan program atau model pendampingnya tidak ikut
+installer. Langkah lengkapnya di `BACA-DULU.md`, bagian "Kemiripan wajah" dan "OCR".
+
+- Wajah: berkas model YuNet dan SFace, serta pernyataan persetujuan lisensi di `esas.env`
+  (syarat data latih model belum terverifikasi untuk pemakaian komersial).
+- OCR: Tesseract 5 beserta data bahasanya, pustaka PDFium untuk PDF, dan `FSA_OCR_ENABLED=true`.
+
 ## Berkas lain
 
 Arsip `esas-supports-rust-<versi>-<target>` dan `esas-supports-rust-models-<versi>.tar.gz`
@@ -90,6 +111,9 @@ untuk pemasangan manual tanpa jendela. Checksum semua berkas ada di `SHA256SUMS`
 - Transkripsi hanya menerima WAV.
 - Mutu suara dan pelafalan belum dinilai.
 - Penilaian kuis dan latihan CS memakai model kecil: hanya benar/salah dan bisa keliru.
+- Kemiripan wajah tidak membuktikan orangnya hadir: foto dari layar atau kertas bisa lolos.
+  Ketepatannya belum diukur.
+- OCR belum diuji dengan Tesseract dan PDFium nyata di Windows.
 - Pertanyaan pelanggan yang tidak terjawab disimpan di disk (bisa dimatikan).
 - RAM bebas yang disarankan 4 GB (perkiraan, belum diukur).
 - Mutu jawaban chatbot belum dinilai. Model bahasanya kecil (Qwen3.5-4B) dan bisa keliru.
