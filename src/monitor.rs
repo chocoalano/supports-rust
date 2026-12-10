@@ -118,11 +118,16 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join(usage::FILE_NAME);
         let monitor = start(path.clone(), Duration::from_millis(250));
-        // Membakar CPU supaya pemakaian proses ini tidak nol.
+        // Membakar CPU supaya pemakaian proses ini tidak nol, sekurangnya 1,5 detik dan sampai
+        // dua sampel tercatat: di mesin sibuk satu pengambilan bisa lebih dari sedetik.
         let began = Instant::now();
         let mut x = 1u64;
-        while began.elapsed() < Duration::from_millis(1_500) {
-            x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(7));
+        while began.elapsed() < Duration::from_millis(1_500)
+            || (usage::read_since(&path, 0).len() < 2 && began.elapsed() < Duration::from_secs(30))
+        {
+            for _ in 0..1_000_000 {
+                x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(7));
+            }
         }
         drop(monitor);
         let samples = usage::read_since(&path, 0);

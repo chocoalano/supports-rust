@@ -3,9 +3,10 @@
 
   check_install.py --panel <path esas-panel> --config <path esas.env> [--control <panel uji>]
 
-belum menyala -> start -> Swagger -> transkripsi nyata -> chatbot nyata -> log pemakaian -> restart -> stop
+belum menyala -> start -> Swagger -> transkripsi nyata -> chatbot tanpa model bahasa -> log pemakaian -> restart -> stop
 (-> buka jendela bila --window). `--config` adalah berkas yang dibuat panel; API key dan port
-dibaca dari sana.
+dibaca dari sana. Installer tidak membawa model bahasa, jadi chatbot harus mengatakannya;
+jawaban chatbot yang nyata diuji smoke.py.
 
 Start, stop, dan restart meminta password, dibaca panel dari ESAS_PASSWORD. Password asli
 tidak ada di repositori, jadi CI membangun panel kedua dengan password uji (`--control`)
@@ -20,7 +21,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from smoke import annotate, chatbot, check, multipart, request
+from smoke import annotate, check, multipart, request, without_language_model
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -78,7 +79,7 @@ def main() -> None:
         headers["X-API-Key"] = key
         status, answer = request(f"{base}/api/v1/speech/transcribe", body, headers)
         check(status == 200 and "rumah" in answer["text"].lower(), f"transkripsi: HTTP {status} {answer}")
-        print("chatbot:", chatbot(f"{base}/api/v1", key))
+        print("chatbot:", without_language_model(f"{base}/api/v1", key))
         usage = Path(values["FSA_LOG_FILE"]).with_name("penggunaan.csv")
         deadline = time.monotonic() + 30
         while not (usage.is_file() and len(usage.read_text(encoding="utf-8").splitlines()) >= 2):
