@@ -7,6 +7,7 @@ pub mod face_form;
 mod form;
 mod kb;
 mod log;
+mod ocr;
 mod quiz;
 mod roleplay;
 mod speech_out;
@@ -30,6 +31,7 @@ use crate::config::Settings;
 use crate::engine::Engine;
 use crate::error::ApiError;
 use crate::face::engine::{FaceEngine, OrtEngine};
+use crate::ocr::service::Ocr;
 use crate::rag::assistant::{Assistant, Generator};
 use crate::rag::session::Sessions;
 use crate::trainer::guide::Walk;
@@ -68,6 +70,15 @@ pub struct AppState {
     face_gate: Gate,
     /// Byte permintaan wajah yang ditahan di memori, diperiksa sebelum badan dibaca.
     face_budget: Budget,
+    ocr: Arc<Ocr>,
+    /// Pembacaan OCR yang berjalan bersamaan dan antreannya (`FSA_OCR_MAX_CONCURRENT`,
+    /// `FSA_OCR_MAX_QUEUED`, `FSA_OCR_QUEUE_TIMEOUT_SECONDS`).
+    ocr_gate: Gate,
+    /// Unggahan OCR ditahan di memori sampai pembacaannya selesai: sebanyak yang muat di gerbang
+    /// dan antreannya, diperiksa dari kepala permintaan sebelum badan dibaca.
+    ocr_budget: Budget,
+    /// Jawaban `/ocr/ready` terakhir, diulang sebentar (`ocr::READY_FOR`).
+    ocr_probe: tokio::sync::Mutex<Option<ocr::Probe>>,
 }
 
 impl AppState {
@@ -78,8 +89,29 @@ impl AppState {
 
     /// Dengan mesin wajah sendiri; uji memakai mesin tiruan.
     pub fn with_face(settings: Settings, face: Arc<dyn FaceEngine>) -> Arc<Self> {
+        let ocr = Arc::new(Ocr::new(settings.ocr.clone()));
+        Self::with_engines(settings, face, ocr)
+    }
+
+    /// Dengan layanan OCR sendiri (Tesseract dan PDFium tiruan pada uji).
+    pub fn with_ocr(settings: Settings, ocr: Arc<Ocr>) -> Arc<Self> {
+        let face = Arc::new(OrtEngine::new(settings.face.clone()));
+        Self::with_engines(settings, face, ocr)
+    }
+
+    pub fn with_engines(settings: Settings, face: Arc<dyn FaceEngine>, ocr: Arc<Ocr>) -> Arc<Self> {
         let gate = &settings.face.gate;
+        let o = &settings.ocr;
+        let waiting = (o.gate.max_concurrent as u64).saturating_add(o.gate.queue_depth as u64);
         Arc::new(Self {
+            ocr_gate: Gate::new(
+                o.gate.max_concurrent,
+                o.gate.queue_depth,
+                o.gate.queue_timeout,
+            ),
+            ocr_budget: Budget::new(waiting.saturating_mul(o.max_request_bytes())),
+            ocr,
+            ocr_probe: tokio::sync::Mutex::new(None),
             face_gate: Gate::new(gate.max_concurrent, gate.queue_depth, gate.queue_timeout),
             face_budget: Budget::new(settings.face.max_buffered_bytes),
             face,
@@ -255,6 +287,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     let path = |p: &str| format!("{prefix}{p}");
     let upload_limit = transcribe::body_limit(&state.settings) as usize;
     let face_limit = state.settings.max_face_image_request_bytes() as usize;
+    let ocr_limit = usize::try_from(state.settings.ocr.max_request_bytes()).unwrap_or(usize::MAX);
     let docs = state.settings.docs_enabled.then(|| docs::router(&prefix));
     let api = Router::new()
         .route(&path("/health"), get(health))
@@ -325,6 +358,11 @@ pub fn router(state: Arc<AppState>) -> Router {
             &path("/face/verify-image"),
             post(face::verify_image).layer(DefaultBodyLimit::max(face_limit)),
         )
+        .route(
+            &path("/ocr/extract"),
+            post(ocr::extract).layer(DefaultBodyLimit::max(ocr_limit)),
+        )
+        .route(&path("/ocr/ready"), get(ocr::ready))
         .route(
             &path("/chat"),
             post(chat::chat).layer(DefaultBodyLimit::max(upload_limit)),

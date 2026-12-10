@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::error::ApiError;
 
 /// Batas Starlette: satu field teks, jumlah bagian, dan batas kita untuk seluruh field teks.
-const MAX_FIELD_BYTES: usize = 1 << 20;
+pub const MAX_FIELD_BYTES: usize = 1 << 20;
 const MAX_ALL_FIELD_BYTES: usize = 2 * MAX_FIELD_BYTES;
 const MAX_PARTS: usize = 1000;
 /// Berapa nama bagian dan file asing yang diingat.
@@ -35,6 +35,8 @@ pub struct Upload {
     pub content_type: String,
     pub data: Vec<u8>,
     pub too_large: bool,
+    /// Bagiannya tidak membawa parameter `filename` sama sekali: Starlette membacanya sebagai teks.
+    pub not_file: bool,
 }
 
 #[derive(Debug, Default)]
@@ -196,6 +198,7 @@ pub async fn parse(
                         .filter(|f| !f.is_empty())
                         .map(clean_name),
                     content_type: field.content_type().unwrap_or_default().to_string(),
+                    not_file: !named,
                     ..Upload::default()
                 };
                 while let Some(chunk) = field.chunk().await.map_err(unreadable)? {

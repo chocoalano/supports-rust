@@ -229,6 +229,37 @@ Selama model atau pernyataan di atas belum ada, rute ini menjawab `503 engine_un
 permintaan wajah pertama (beberapa detik), lalu tetap di memori. `FSA_FACE_ENABLED=false`
 mematikan rute ini. Ambang dan batas lain ada di bagian wajah pada `esas.env.example`.
 
+## OCR (baca teks dokumen)
+
+`POST /api/v1/ocr/extract` membaca **PNG** atau **PDF** (isinya yang menentukan, bukan nama atau
+Content-Type) dan menjawab teksnya per halaman: `text`, `lines` dengan kotak posisi dan
+keyakinan mesin, `method` (`native` untuk teks asli PDF, `ocr`, atau `hybrid`), dan `meta`
+(jumlah halaman, bahasa, mesin). Isian: `file` (wajib), `languages` (`ind,eng`), `detail`
+(`page`, `line`, `word`), `mode` (`auto`, `native`, `ocr`; PDF saja), `page_from` dan `page_to`.
+`GET /api/v1/ocr/ready` (tanpa key) menjawab siap atau alasannya. Bentuknya sama dengan
+`supports-go`; dokumen dibaca lalu dilupakan, dan hasilnya semua-atau-tidak-sama-sekali (halaman
+yang gagal atau tenggat yang habis adalah galat, bukan daftar yang lebih pendek).
+
+OCR **mati bawaannya** dan program pendampingnya **tidak ikut installer**:
+
+1. **Tesseract 5** (`brew install tesseract`, `sudo apt install tesseract-ocr`, atau paket
+   Windows UB Mannheim). Data bahasanya harus ada untuk bahasa bawaan: `ind` dan `eng`
+   (`brew install tesseract-lang`, `sudo apt install tesseract-ocr-ind`). `tesseract --list-langs`
+   menampilkan yang terpasang; `osd` dipakai untuk meluruskan halaman yang terputar.
+   Jalur khusus: `FSA_OCR_TESSERACT_BINARY` dan `FSA_OCR_TESSDATA_DIR`.
+2. **PDFium** hanya untuk PDF (PNG tidak membutuhkannya): taruh `libpdfium` di `lib/` folder
+   paket atau tunjuk dengan `FSA_OCR_PDFIUM_LIBRARY`. Versi yang diuji sumbernya `chromium/8149`;
+   tanpa pustaka itu PDF dijawab `503` dengan alasan `pdf_library_not_installed`.
+3. Isi `FSA_OCR_ENABLED=true` di `esas.env` dan mulai ulang layanan. `esas-supports doctor`
+   melaporkan baris "OCR"; baris itu tidak memengaruhi status SIAP.
+
+Bahasa yang diminta tetapi datanya belum terpasang dijawab `503 ocr_language_data_missing`;
+bahasa di luar `FSA_OCR_ALLOWED_LANGUAGES` dijawab `422 language_not_supported`. Unggahan
+sampai 20 MiB dan 30 halaman bawaannya; batas, antrean, dan tenggat ada di bagian OCR pada
+`esas.env.example`. OCR berjalan sebagai proses Tesseract sendiri yang dibunuh bila klien pergi
+atau tenggat habis, dan tidak menyentuh transkripsi, suara, atau chatbot. `ocr/extract-fields`
+(pembacaan terhadap skema) belum ada.
+
 ## Diagnosa
 
 `doctor` keluar dengan kode 0 bila semua sehat, selain itu 1. `doctor --json` untuk mesin.

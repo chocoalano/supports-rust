@@ -11,6 +11,7 @@ pub mod face;
 pub mod http;
 pub mod manifest;
 pub mod monitor;
+pub mod ocr;
 pub mod rag;
 pub mod segmentation;
 pub mod server;

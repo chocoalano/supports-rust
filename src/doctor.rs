@@ -82,6 +82,9 @@ pub struct Report {
     /// Kemiripan wajah: modelnya dipasang operator dan tidak ikut installer, jadi hasilnya tidak
     /// memengaruhi `ok`; lulus bila dimatikan.
     pub face: Check,
+    /// OCR: mati bawaannya, dan Tesseract dipasang operator, jadi hasilnya tidak memengaruhi `ok`.
+    pub ocr_enabled: bool,
+    pub ocr: Check,
     pub warnings: Vec<String>,
 }
 
@@ -103,6 +106,39 @@ fn face_check(settings: &Settings) -> Check {
                 .and_then(|r| r.as_str())
                 .unwrap_or("engine_failed_to_load");
             Check::failed(reason, e.message)
+        }
+    }
+}
+
+/// Tesseract, data bahasa bawaan, dan pembaca PDF diperiksa seperti `GET /ocr/ready`, ditambah
+/// bahasa bawaan yang dibutuhkan permintaan tanpa `languages`.
+fn ocr_check(settings: &Settings) -> Check {
+    if !settings.ocr.enabled {
+        return Check::passed();
+    }
+    let ocr = crate::ocr::service::Ocr::new(settings.ocr.clone());
+    let state = ocr.ready();
+    if !state.ready {
+        let reason = state
+            .reason
+            .unwrap_or_else(|| "engine_failed_to_run".into());
+        return Check::failed(&reason, format!("{} {}", ocr.name(), ocr.version()));
+    }
+    let wanted = ocr.parameters("", "line", "auto", None, None);
+    match wanted.and_then(|params| ocr.accepts("", &params)) {
+        Ok(()) => Check::passed(),
+        Err(e) => {
+            let reason = e
+                .details
+                .get("reason")
+                .and_then(|r| r.as_str())
+                .unwrap_or(e.code);
+            let languages = e
+                .details
+                .get("languages")
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            Check::failed(reason, format!("{} {languages}", e.message))
         }
     }
 }
@@ -172,6 +208,7 @@ pub fn run(settings: &Settings, base: &Path, config_file: Option<&Path>) -> Repo
         && !chat.ok
         && manifest::language_model_missing(&settings.model_dir, settings.chat_model.as_deref());
     let face = face_check(settings);
+    let ocr = ocr_check(settings);
 
     let mut warnings = Vec::new();
     if settings.api_keys.is_empty() && !settings.debug {
@@ -210,6 +247,8 @@ pub fn run(settings: &Settings, base: &Path, config_file: Option<&Path>) -> Repo
         language_model_pending,
         tts,
         face,
+        ocr_enabled: settings.ocr.enabled,
+        ocr,
         warnings,
     }
 }
@@ -279,6 +318,20 @@ impl std::fmt::Display for Report {
                 f,
                 "[BELUM] kemiripan wajah (opsional): {}",
                 detail.as_deref().unwrap_or("belum siap")
+            )?,
+        }
+        // OCR juga dipasang operator: yang belum siap tidak membuat layanan tidak siap.
+        match (self.ocr_enabled, &self.ocr.ok, &self.ocr.detail) {
+            (false, _, _) => writeln!(
+                f,
+                "[ OK  ] OCR (dimatikan; FSA_OCR_ENABLED=true untuk menyalakan)"
+            )?,
+            (true, true, _) => writeln!(f, "[ OK  ] OCR (Tesseract)")?,
+            (true, false, detail) => writeln!(
+                f,
+                "[BELUM] OCR (opsional): {} - {}",
+                self.ocr.reason.as_deref().unwrap_or("belum siap"),
+                detail.as_deref().unwrap_or_default()
             )?,
         }
         for warning in &self.warnings {

@@ -20,6 +20,8 @@ use crate::testutil::{sine, wav16};
 
 mod chat;
 mod face;
+#[cfg(unix)]
+mod ocr;
 mod quiz;
 mod roleplay;
 mod trainer;

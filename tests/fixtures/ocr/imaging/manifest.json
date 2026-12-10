@@ -1,0 +1,182 @@
+{
+ "colour": {
+  "gray1": {
+   "width": 16,
+   "height": 12
+  },
+  "gray2": {
+   "width": 16,
+   "height": 12
+  },
+  "gray4": {
+   "width": 16,
+   "height": 12
+  },
+  "gray8": {
+   "width": 16,
+   "height": 12
+  },
+  "gray16": {
+   "width": 16,
+   "height": 12
+  },
+  "rgb8": {
+   "width": 16,
+   "height": 12
+  },
+  "rgb16": {
+   "width": 16,
+   "height": 12
+  },
+  "graya8": {
+   "width": 16,
+   "height": 12
+  },
+  "graya16": {
+   "width": 16,
+   "height": 12
+  },
+  "rgba8": {
+   "width": 16,
+   "height": 12
+  },
+  "rgba16": {
+   "width": 16,
+   "height": 12
+  },
+  "palette4": {
+   "width": 16,
+   "height": 12
+  },
+  "palette4_trns": {
+   "width": 16,
+   "height": 12
+  },
+  "palette_short": {
+   "width": 16,
+   "height": 12
+  },
+  "gray8_trns": {
+   "width": 16,
+   "height": 12
+  },
+  "rgb8_trns": {
+   "width": 16,
+   "height": 12
+  },
+  "gray16_small_values": {
+   "width": 16,
+   "height": 12
+  }
+ },
+ "skew": {
+  "level": {
+   "angle": 0.0,
+   "width": 900,
+   "height": 640,
+   "prepared_sha256": "856e3800bd5c985a2689d3a7bab60e0a46264905a5296e34ee6bb0ab5f1780a5",
+   "level_sha256": "856e3800bd5c985a2689d3a7bab60e0a46264905a5296e34ee6bb0ab5f1780a5",
+   "inverse": null
+  },
+  "tilt_plus3": {
+   "angle": -3.0,
+   "width": 933,
+   "height": 687,
+   "prepared_sha256": "7ad5cb99c448dcc290e1fe02bbe4200279b052518385a575d66b623b1cef8e1d",
+   "level_sha256": "659670d2c1a26ef33eec3a2ae5f6b44d570b79beea1aa2c26daf001fbe2bcf28",
+   "inverse": [
+    0.998629534754574,
+    0.05233595624294385,
+    -33.838078932459936,
+    -0.05233595624294385,
+    0.998629534754574,
+    1.3854783991371604
+   ]
+  },
+  "tilt_minus5": {
+   "angle": 5.2,
+   "width": 955,
+   "height": 719,
+   "prepared_sha256": "aff23d7cb5b99f439a691bf3a8cb4c4aa43ba96a67cb76ff7cf769ba9077a2d7",
+   "level_sha256": "53681e3969c8fb92d7255f0a68389339ecd725ac371fe8885fa5718b3af5cf7c",
+   "inverse": [
+    0.9958843986159703,
+    -0.09063258019778016,
+    7.0476122419761085,
+    0.09063258019778016,
+    0.9958843986159703,
+    -81.29749834688138
+   ]
+  },
+  "tilt_small": {
+   "angle": 0.0,
+   "width": 900,
+   "height": 640,
+   "prepared_sha256": "4d4475ff28512d3e92a4b3eece4ff79c60856fe44a026231cfa4b2a33af6d3cc",
+   "level_sha256": "4d4475ff28512d3e92a4b3eece4ff79c60856fe44a026231cfa4b2a33af6d3cc",
+   "inverse": null
+  },
+  "tilt_beyond": {
+   "angle": 0.0,
+   "width": 900,
+   "height": 640,
+   "prepared_sha256": "4e9cb01f40be5149fb8545008f2da85c181ed2dca9a0cf1c4360abc566c7caa0",
+   "level_sha256": "4e9cb01f40be5149fb8545008f2da85c181ed2dca9a0cf1c4360abc566c7caa0",
+   "inverse": null
+  },
+  "faded_tilt": {
+   "angle": -2.1,
+   "width": 923,
+   "height": 673,
+   "prepared_sha256": "1ca8b8a3f3d00ef16d4a90132c36d09d03649679f42de6fd84e86aac6e09866e",
+   "level_sha256": "064c635a04bfde5522cbcb74d95b17d8fcacadbc4dd4b16534ab01f360e29bb2",
+   "inverse": [
+    0.9993283937786565,
+    0.03664370870655628,
+    -23.520661708606063,
+    -0.03664370870655628,
+    0.9993283937786565,
+    0.637067061557888
+   ]
+  },
+  "odd_size_tilt": {
+   "angle": 1.7,
+   "width": 1430,
+   "height": 949,
+   "prepared_sha256": "7714c4dce9276eecaa986c3de25cd361ac57d1ca6bc335cd395cb6f68471451e",
+   "level_sha256": "b48150de8c4dc3e358b0d717f678780e9405332424061efb6f3aa55e032b5869",
+   "inverse": [
+    0.999559860119384,
+    -0.029666244085110757,
+    0.8913328330254249,
+    0.029666244085110757,
+    0.999559860119384,
+    -42.002518147501945
+   ]
+  },
+  "noise": {
+   "angle": 0.0,
+   "width": 400,
+   "height": 300,
+   "prepared_sha256": "81b58da77dbe06c05b7b757e90de3fc2b7ea12ded274ee0fd82a106dd2f725d0",
+   "level_sha256": "81b58da77dbe06c05b7b757e90de3fc2b7ea12ded274ee0fd82a106dd2f725d0",
+   "inverse": null
+  },
+  "strip": {
+   "angle": 0.0,
+   "width": 3,
+   "height": 2000,
+   "prepared_sha256": "a6bedce1e512d6531cd02fe7a0b72bb64f229cdb254ec48d63308877004e620a",
+   "level_sha256": "a6bedce1e512d6531cd02fe7a0b72bb64f229cdb254ec48d63308877004e620a",
+   "inverse": null
+  },
+  "blank": {
+   "angle": 0.0,
+   "width": 300,
+   "height": 200,
+   "prepared_sha256": "e8a220abf2a0ce5e5b1ef94ca5330dfcfdbfa956ba3d9bd1effbda9ed050222e",
+   "level_sha256": "e8a220abf2a0ce5e5b1ef94ca5330dfcfdbfa956ba3d9bd1effbda9ed050222e",
+   "inverse": null
+  }
+ }
+}

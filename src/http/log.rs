@@ -23,6 +23,11 @@ pub struct Meta {
     pub audio_seconds: Option<f64>,
 }
 
+/// ID permintaan yang juga dikirim di `X-Request-ID`; ada di `request.extensions` supaya jawaban
+/// yang memuatnya (`OcrResponse.request_id`) memakai nilai yang sama.
+#[derive(Debug, Clone)]
+pub struct RequestId(pub String);
+
 fn request_id(request: &Request) -> String {
     let inbound = request
         .headers()
@@ -65,13 +70,16 @@ impl Drop for Pending {
     }
 }
 
-pub async fn access_log(request: Request, next: Next) -> Response {
+pub async fn access_log(mut request: Request, next: Next) -> Response {
     let mut pending = Pending {
         id: request_id(&request),
         path: request.uri().path().to_string(),
         started: Instant::now(),
         answered: false,
     };
+    request
+        .extensions_mut()
+        .insert(RequestId(pending.id.clone()));
     let method = request.method().clone();
     let mut response = next.run(request).await;
     pending.answered = true;

@@ -45,7 +45,7 @@ kuis, latihan menjadi CS, koreksi chatbot, dan pertanyaan yang belum terjawab. C
 
 `POST /api/v1/face/verify-image` (5 foto rujukan + 1 foto tangkapan, `multipart/form-data`)
 menjawab skor kosinus dan keputusan `match`/`no_match`/`inconclusive`. Kontraknya mengikuti
-`supports-go`; yang dibawa baru foto-lawan-foto (klip video, liveness, dan OCR belum). Mesinnya
+`supports-go`; yang dibawa baru foto-lawan-foto (klip video dan liveness belum). Mesinnya
 YuNet + SFace lewat ONNX Runtime yang sama dengan VAD dan suara, tanpa OpenCV. Selisih skornya
 dari mesin Go diukur di [docs/evidence/face-score-delta.md](docs/evidence/face-score-delta.md).
 
@@ -55,6 +55,22 @@ memasangnya dan mengisi `FSA_FACE_MODEL_LICENSE_ACK`: lihat
 
 ```bash
 python3 scripts/fetch_assets.py face-models     # -> models/face (~39 MB, SHA-256 diperiksa)
+```
+
+### OCR
+
+`POST /api/v1/ocr/extract` membaca PNG atau PDF menjadi teks per halaman (baris, kotak posisi,
+keyakinan mesin) dan `GET /api/v1/ocr/ready` melapor siap atau tidaknya; kontraknya mengikuti
+`supports-go` (`ocr/extract-fields` belum). Tesseract berjalan sebagai proses anak yang dibunuh
+bila klien pergi atau tenggat habis; PDF dirender PDFium yang dimuat saat jalan; halaman miring
+diluruskan oleh kode Rust sendiri (tanpa OpenCV).
+
+OCR **mati bawaannya** dan Tesseract serta PDFium **tidak ikut installer**: pasang sendiri, lalu
+`FSA_OCR_ENABLED=true` (lihat [packaging/BACA-DULU.md](packaging/BACA-DULU.md#ocr-baca-teks-dokumen)).
+Uji Tesseract sungguhan dilewati bila program atau data bahasanya tidak ada:
+
+```bash
+cargo test --test ocr_tesseract --test ocr_pdf_unloadable
 ```
 
 ### Pemakaian CPU dan RAM

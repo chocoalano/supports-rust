@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "ESAS Supports",
-    "description": "Transkripsi suara, text-to-speech, chatbot customer service, dan pelatih karyawan, semuanya lokal di CPU. Klik **Authorize** dan isi API key (lihat jendela ESAS Supports atau `esas.env`), lalu coba `kb/ingest` dengan berkas Markdown dan `chat`, atau `speech/transcribe` dengan berkas WAV. Kemiripan wajah: `face/verify-image` membandingkan 5 foto rujukan dengan satu foto tangkapan; model wajah dipasang operator (lihat packaging/BACA-DULU.md).",
+    "description": "Transkripsi suara, text-to-speech, chatbot customer service, pelatih karyawan, dan pembacaan teks dokumen (OCR), semuanya lokal di CPU. Klik **Authorize** dan isi API key (lihat jendela ESAS Supports atau `esas.env`), lalu coba `kb/ingest` dengan berkas Markdown dan `chat`, atau `speech/transcribe` dengan berkas WAV. Kemiripan wajah: `face/verify-image` membandingkan 5 foto rujukan dengan satu foto tangkapan; model wajah dipasang operator (lihat packaging/BACA-DULU.md). OCR: `ocr/extract` membaca PNG atau PDF menjadi teks per halaman (`ocr/ready` menunjukkan apakah siap); Tesseract dipasang operator dan fitur ini mati sampai `FSA_OCR_ENABLED=true`.",
     "version": "0"
   },
   "tags": [
@@ -12,6 +12,7 @@
     { "name": "Pelatih" },
     { "name": "Transkripsi" },
     { "name": "Wajah" },
+    { "name": "OCR" },
     { "name": "Status" }
   ],
   "paths": {
@@ -129,6 +130,182 @@
           ]
         }
       },
+    "/ocr/extract": {
+      "post": {
+        "description": "Stateless: the document is read and forgotten. The answer is the pages, in order.\n\nA request is all or nothing - a page that cannot be read, or a deadline that runs out,\nis an error and never a shorter list marked completed. A page range chosen with\n`page_from`/`page_to` is the scope of the request, not a partial result.\n\nOCR dimatikan secara bawaan; nyalakan dengan `FSA_OCR_ENABLED=true` dan pasang Tesseract serta data bahasanya (lihat packaging/BACA-DULU.md). `GET /ocr/ready` menjawab apakah dokumen bisa dibaca sekarang.",
+        "operationId": "extract_api_v1_ocr_extract_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tenant",
+            "required": false,
+            "schema": {
+              "title": "X-Tenant",
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/OcrExtractForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OcrResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or unrecognised API key"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too large: `details.limit` is one of `upload_bytes`, `image_pixels`, `pdf_pages`, `rendered_pixels`, `cumulative_rendered_pixels`, `response_bytes`"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a PNG or a PDF"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Empty, corrupt or password-protected document; a parameter outside its contract; a language not on the allow-list"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests for this key"
+          },
+          "499": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The client disconnected (nobody reads this)"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The OCR engine failed on this document"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "OCR disabled, engine or language data unavailable, or the queue is full (`busy`, with `Retry-After`)"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The processing deadline was exceeded"
+          }
+        },
+        "summary": "Read the text of a PNG or PDF document",
+        "tags": [
+          "OCR"
+        ]
+      }
+    },
+    "/ocr/ready": {
+      "get": {
+        "description": "Open, like `/health`: a probe has no key. It says ready or why not, and nothing else -\nno path, no library message, no document.",
+        "operationId": "ready_api_v1_ocr_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OcrReadiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OcrReadiness"
+                }
+              }
+            },
+            "description": "Not ready, and why"
+          }
+        },
+        "summary": "Whether OCR could read a document right now",
+        "tags": [
+          "OCR"
+        ]
+      }
+    },
     "/chat": {
       "post": {
         "tags": ["Chatbot"],
@@ -2375,6 +2552,393 @@
           "images"
         ],
         "title": "ReferenceReport",
+        "type": "object"
+      },
+      "OcrExtractForm": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "default": "line",
+            "description": "`page`: page text only (`lines` is empty). `line`: lines with text, confidence and box. `word`: the same, each line carrying its `words`.",
+            "enum": [
+              "page",
+              "line",
+              "word"
+            ],
+            "title": "Detail",
+            "type": "string"
+          },
+          "file": {
+            "description": "A PNG image or a PDF. What it is is decided from its first bytes and by decoding it - not by its name and not by the Content-Type sent with it.",
+            "title": "File",
+            "type": "string",
+            "format": "binary"
+          },
+          "languages": {
+            "description": "Tesseract language codes, comma or `+` separated, e.g. `ind,eng`. Omitted: the configured default. Each must be on the service's allow-list.",
+            "title": "Languages",
+            "type": "string",
+            "nullable": true
+          },
+          "mode": {
+            "default": "auto",
+            "description": "PDF only. `auto`: a page's own text where it has enough, OCR where it does not. `native`: the text layer only - a page without one stays empty, it is never silently read as a picture. `ocr`: every page as a picture. A PNG is always OCR.",
+            "enum": [
+              "auto",
+              "native",
+              "ocr"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "page_from": {
+            "description": "First page, counting from 1.",
+            "title": "Page From",
+            "minimum": 1.0,
+            "type": "integer",
+            "nullable": true
+          },
+          "page_to": {
+            "description": "Last page, inclusive.",
+            "title": "Page To",
+            "minimum": 1.0,
+            "type": "integer",
+            "nullable": true
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "OcrExtractForm",
+        "type": "object"
+      },
+      "OcrResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/PageOut"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "request_id",
+          "data",
+          "meta"
+        ],
+        "title": "OcrResponse",
+        "type": "object"
+      },
+      "MetaOut": {
+        "properties": {
+          "detail": {
+            "enum": [
+              "page",
+              "line",
+              "word"
+            ],
+            "title": "Detail",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "file_type": {
+            "enum": [
+              "png",
+              "pdf"
+            ],
+            "title": "File Type",
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "auto",
+              "native",
+              "ocr"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "page_from": {
+            "title": "Page From",
+            "type": "integer"
+          },
+          "page_to": {
+            "title": "Page To",
+            "type": "integer"
+          },
+          "processed_pages": {
+            "title": "Processed Pages",
+            "type": "integer"
+          },
+          "processing_time_ms": {
+            "title": "Processing Time Ms",
+            "type": "integer"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "completed",
+              "no_text"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "file_type",
+          "total_pages",
+          "processed_pages",
+          "page_from",
+          "page_to",
+          "languages",
+          "detail",
+          "mode",
+          "processing_time_ms",
+          "engine",
+          "engine_version",
+          "status"
+        ],
+        "title": "MetaOut",
+        "type": "object"
+      },
+      "PageOut": {
+        "properties": {
+          "confidence": {
+            "description": "Mean of the engine's word figures on this page; null for native text. Not a probability that the text is correct.",
+            "title": "Confidence",
+            "type": "number",
+            "nullable": true
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "method": {
+            "description": "What was actually run on this page. `hybrid`: its text layer, plus OCR of what the text layer does not cover (pictures).",
+            "enum": [
+              "native",
+              "ocr",
+              "hybrid"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "page": {
+            "description": "Page number, from 1.",
+            "title": "Page",
+            "type": "integer"
+          },
+          "rotation_applied": {
+            "description": "Degrees clockwise the page was turned to read it upright. Boxes are in the upright page.",
+            "title": "Rotation Applied",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "completed",
+              "no_text"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "page",
+          "method",
+          "status",
+          "text",
+          "confidence",
+          "lines",
+          "warnings",
+          "rotation_applied"
+        ],
+        "title": "PageOut",
+        "type": "object"
+      },
+      "LineOut": {
+        "properties": {
+          "bounding_box": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BoxOut"
+              }
+            ],
+            "nullable": true
+          },
+          "confidence": {
+            "description": "Mean of the words' figures; null if none.",
+            "title": "Confidence",
+            "type": "number",
+            "nullable": true
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "words": {
+            "description": "Present only for `detail=word`; absent otherwise.",
+            "title": "Words",
+            "items": {
+              "$ref": "#/components/schemas/WordOut"
+            },
+            "type": "array",
+            "nullable": true
+          }
+        },
+        "required": [
+          "index",
+          "text",
+          "confidence",
+          "bounding_box"
+        ],
+        "title": "LineOut",
+        "type": "object"
+      },
+      "WordOut": {
+        "properties": {
+          "bounding_box": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BoxOut"
+              }
+            ],
+            "nullable": true
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number",
+            "nullable": true
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "text",
+          "confidence",
+          "bounding_box"
+        ],
+        "title": "WordOut",
+        "type": "object"
+      },
+      "BoxOut": {
+        "description": "Fractions of the page as returned, origin top left: x, y, width, height in 0.0-1.0.",
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "number"
+          },
+          "width": {
+            "title": "Width",
+            "type": "number"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "BoxOut",
+        "type": "object"
+      },
+      "OcrReadiness": {
+        "properties": {
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "not_ready"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "engine"
+        ],
+        "title": "OcrReadiness",
         "type": "object"
       },
       "ChatAnswer": {

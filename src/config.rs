@@ -67,6 +67,53 @@ pub struct FaceSettings {
     pub max_buffered_bytes: u64,
 }
 
+/// OCR (Tesseract + PDF). Nama bidang mengikuti `OCRSettings` di layanan Go.
+#[derive(Debug, Clone)]
+pub struct OcrSettings {
+    pub enabled: bool,
+    pub tesseract_binary: String,
+    /// `FSA_OCR_PDFIUM_LIBRARY`: pustaka PDFium (chromium/8149), bawaan `lib/libpdfium.{dylib,so}`
+    /// di folder paket. Tanpanya PNG tetap terbaca dan PDF dijawab 503 `pdf_library_not_installed`.
+    pub pdfium_library: PathBuf,
+    pub tessdata_dir: Option<PathBuf>,
+    pub default_langs: Vec<String>,
+    pub allowed_langs: Vec<String>,
+    pub max_upload_bytes: u64,
+    pub max_pdf_pages: usize,
+    pub max_image_pixels: u64,
+    pub max_page_pixels: u64,
+    pub max_cum_pixels: u64,
+    pub render_dpi: u32,
+    /// Nol berarti sama dengan `render_dpi` (lihat `effective_min_render_dpi`).
+    pub min_render_dpi: u32,
+    pub max_response_bytes: u64,
+    pub gate: GateSettings,
+    pub deadline: Duration,
+    pub engine_threads: usize,
+    pub temp_dir: Option<PathBuf>,
+    pub native_min_chars: usize,
+    pub auto_rotate: bool,
+    pub max_ocr_pages: usize,
+    pub single_slot: bool,
+}
+
+impl OcrSettings {
+    /// Yang diatur, bila tidak maka DPI render.
+    pub fn effective_min_render_dpi(&self) -> u32 {
+        if self.min_render_dpi > 0 {
+            self.min_render_dpi
+        } else {
+            self.render_dpi
+        }
+    }
+
+    /// Pintu awal badan permintaan OCR: unggahan ditambah bingkai multipart. Go menambahkan batas
+    /// skema `extract-fields`; rute itu belum ada di tahap 1.
+    pub fn max_request_bytes(&self) -> u64 {
+        self.max_upload_bytes.saturating_add(64 * 1024)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub debug: bool,
@@ -120,6 +167,7 @@ pub struct Settings {
     pub llm_server: PathBuf,
 
     pub face: FaceSettings,
+    pub ocr: OcrSettings,
 }
 
 /// Diukur pada multilingual-e5-small dengan pertanyaan Indonesia: skornya berhimpit di atas.
@@ -257,6 +305,8 @@ impl Settings {
         let model_dir = base.join(p.string("FSA_MODEL_DIR", "models"));
         let ort_library = base.join(p.string("FSA_ORT_LIBRARY", runtime));
         let face = p.face(base, &model_dir, &ort_library);
+        let ocr_enabled = p.boolean("FSA_OCR_ENABLED", false);
+        let ocr = p.ocr(base, ocr_enabled);
         let settings = Settings {
             debug,
             api_prefix: p
@@ -310,6 +360,7 @@ impl Settings {
             kb_dir: base.join(p.string("FSA_KB_DIR", "kb")),
             llm_server: base.join(p.string("FSA_LLM_SERVER", llm_server)),
             face,
+            ocr,
         };
         if p.problems.is_empty() {
             Ok(settings)
@@ -333,6 +384,27 @@ impl Settings {
 
 pub fn is_language_code(code: &str) -> bool {
     (2..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// Letak bawaan PDFium relatif terhadap folder paket (pola yang sama dengan ONNX Runtime).
+pub const PDFIUM_LIBRARY: &str = if cfg!(windows) {
+    "pdfium.dll"
+} else if cfg!(target_os = "macos") {
+    "lib/libpdfium.dylib"
+} else {
+    "lib/libpdfium.so"
+};
+
+/// Kode bahasa Tesseract: `ind`, `eng`, `chi_sim`.
+fn is_tesseract_language(code: &str) -> bool {
+    let (head, tail) = match code.split_once('_') {
+        Some((head, tail)) => (head, Some(tail)),
+        None => (code, None),
+    };
+    head.len() == 3
+        && head.bytes().all(|b| b.is_ascii_lowercase())
+        && tail
+            .is_none_or(|t| (2..=8).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
 struct Parser<'a> {
@@ -532,6 +604,103 @@ impl Parser<'_> {
             self.fail("FSA_FACE_MAX_BUFFERED_BYTES", "must be more than 0");
         }
         face
+    }
+
+    fn ocr(&mut self, base: &Path, enabled: bool) -> OcrSettings {
+        let tesseract = self.string("FSA_OCR_TESSERACT_BINARY", "tesseract");
+        // Nama polos dicari di PATH; yang memuat folder diselesaikan terhadap folder paket.
+        let tesseract_binary = if tesseract.contains(['/', '\\']) {
+            base.join(&tesseract).to_string_lossy().into_owned()
+        } else {
+            tesseract
+        };
+        let langs = ["ind", "eng"];
+        let ocr = OcrSettings {
+            enabled,
+            tesseract_binary,
+            pdfium_library: base.join(self.string("FSA_OCR_PDFIUM_LIBRARY", PDFIUM_LIBRARY)),
+            tessdata_dir: self.path("FSA_OCR_TESSDATA_DIR", base),
+            default_langs: self.list("FSA_OCR_DEFAULT_LANGUAGES", &langs),
+            allowed_langs: self.list("FSA_OCR_ALLOWED_LANGUAGES", &langs),
+            max_upload_bytes: self.number("FSA_OCR_MAX_UPLOAD_BYTES", 20 * MIB),
+            max_pdf_pages: self.number("FSA_OCR_MAX_PDF_PAGES", 30),
+            max_image_pixels: self.number("FSA_OCR_MAX_IMAGE_PIXELS", 40_000_000),
+            max_page_pixels: self.number("FSA_OCR_MAX_RENDERED_PAGE_PIXELS", 20_000_000),
+            max_cum_pixels: self.number("FSA_OCR_MAX_CUMULATIVE_RENDERED_PIXELS", 200_000_000),
+            render_dpi: self.number("FSA_OCR_RENDER_DPI", 300),
+            min_render_dpi: self.number("FSA_OCR_MIN_RENDER_DPI", 0),
+            max_response_bytes: self.number("FSA_OCR_MAX_RESPONSE_BYTES", 8 * MIB),
+            gate: self.gate(
+                ("FSA_OCR_MAX_CONCURRENT", 2),
+                ("FSA_OCR_MAX_QUEUED", 4),
+                ("FSA_OCR_QUEUE_TIMEOUT_SECONDS", 15.0),
+            ),
+            deadline: self.seconds("FSA_OCR_PROCESSING_DEADLINE_SECONDS", 90.0),
+            engine_threads: self.number("FSA_OCR_ENGINE_THREADS", 1),
+            temp_dir: self.path("FSA_OCR_TEMP_DIR", base),
+            native_min_chars: self.number("FSA_OCR_NATIVE_MIN_CHARS", 20),
+            auto_rotate: self.boolean("FSA_OCR_AUTO_ROTATE", true),
+            max_ocr_pages: self.number("FSA_OCR_MAX_OCR_PAGES", 30),
+            single_slot: self.boolean("FSA_OCR_SINGLE_SLOT", false),
+        };
+
+        // Tanpa "nol berarti tanpa batas": semua ini membatasi kerja pada dokumen asing.
+        let positive: [(&str, bool); 13] = [
+            ("FSA_OCR_MAX_UPLOAD_BYTES", ocr.max_upload_bytes > 0),
+            ("FSA_OCR_MAX_PDF_PAGES", ocr.max_pdf_pages > 0),
+            ("FSA_OCR_MAX_IMAGE_PIXELS", ocr.max_image_pixels > 0),
+            ("FSA_OCR_MAX_RENDERED_PAGE_PIXELS", ocr.max_page_pixels > 0),
+            (
+                "FSA_OCR_MAX_CUMULATIVE_RENDERED_PIXELS",
+                ocr.max_cum_pixels > 0,
+            ),
+            ("FSA_OCR_RENDER_DPI", ocr.render_dpi > 0),
+            ("FSA_OCR_MAX_OCR_PAGES", ocr.max_ocr_pages > 0),
+            ("FSA_OCR_MAX_RESPONSE_BYTES", ocr.max_response_bytes > 0),
+            ("FSA_OCR_MAX_CONCURRENT", ocr.gate.max_concurrent > 0),
+            ("FSA_OCR_MAX_QUEUED", ocr.gate.queue_depth > 0),
+            (
+                "FSA_OCR_QUEUE_TIMEOUT_SECONDS",
+                !ocr.gate.queue_timeout.is_zero(),
+            ),
+            (
+                "FSA_OCR_PROCESSING_DEADLINE_SECONDS",
+                !ocr.deadline.is_zero(),
+            ),
+            ("FSA_OCR_ENGINE_THREADS", ocr.engine_threads > 0),
+        ];
+        for (name, ok) in positive {
+            if !ok {
+                self.fail(name, "must be greater than 0");
+            }
+        }
+        if ocr.min_render_dpi > ocr.render_dpi {
+            self.fail(
+                "FSA_OCR_MIN_RENDER_DPI",
+                "must not exceed FSA_OCR_RENDER_DPI",
+            );
+        }
+        for (name, codes) in [
+            ("FSA_OCR_DEFAULT_LANGUAGES", &ocr.default_langs),
+            ("FSA_OCR_ALLOWED_LANGUAGES", &ocr.allowed_langs),
+        ] {
+            if codes.is_empty() {
+                self.fail(name, "must name at least one language");
+            } else if !codes.iter().all(|c| is_tesseract_language(c)) {
+                self.fail(name, "holds a value that is not a Tesseract language code");
+            }
+        }
+        if !ocr
+            .default_langs
+            .iter()
+            .all(|c| ocr.allowed_langs.contains(c))
+        {
+            self.fail(
+                "FSA_OCR_DEFAULT_LANGUAGES",
+                "is not in FSA_OCR_ALLOWED_LANGUAGES",
+            );
+        }
+        ocr
     }
 
     /// `label:key,label2:key2`; key tanpa label diberi label "default".

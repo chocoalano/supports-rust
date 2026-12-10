@@ -1,0 +1,1807 @@
+{
+ "digital": {
+  "boxed": true,
+  "height_pt": 792,
+  "image_coverage": 0,
+  "lines": [
+   {
+    "index": 0,
+    "text": "Quarterly Operations Report 2026",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118631,
+     "y": 0.103275,
+     "width": 0.342519,
+     "height": 0.016581
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "Quarterly",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118631,
+       "y": 0.103275,
+       "width": 0.092876,
+       "height": 0.016581
+      }
+     },
+     {
+      "index": 1,
+      "text": "Operations",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.21917,
+       "y": 0.103275,
+       "width": 0.109896,
+       "height": 0.016387
+      }
+     },
+     {
+      "index": 2,
+      "text": "Report",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.338124,
+       "y": 0.103505,
+       "width": 0.066684,
+       "height": 0.016157
+      }
+     },
+     {
+      "index": 3,
+      "text": "2026",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.41199,
+       "y": 0.103452,
+       "width": 0.04916,
+       "height": 0.012904
+      }
+     }
+    ]
+   },
+   {
+    "index": 1,
+    "text": "Document ID: OPS-2026-1206-EN",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.119409,
+     "y": 0.131053,
+     "width": 0.347254,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "Document",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.119409,
+       "y": 0.131283,
+       "width": 0.102323,
+       "height": 0.012851
+      }
+     },
+     {
+      "index": 1,
+      "text": "ID:",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.230379,
+       "y": 0.131283,
+       "width": 0.025095,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "OPS-2026-1206-EN",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.264944,
+       "y": 0.131053,
+       "width": 0.201719,
+       "height": 0.013081
+      }
+     }
+    ]
+   },
+   {
+    "index": 2,
+    "text": "Prepared on December 6, 2026 for PT Sinergi Abadi Sentosa.",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.119409,
+     "y": 0.158848,
+     "width": 0.624372,
+     "height": 0.016564
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "Prepared",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.119409,
+       "y": 0.159061,
+       "width": 0.090679,
+       "height": 0.016157
+      }
+     },
+     {
+      "index": 1,
+      "text": "on",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.21885,
+       "y": 0.162349,
+       "width": 0.023105,
+       "height": 0.009563
+      }
+     },
+     {
+      "index": 2,
+      "text": "December",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.251654,
+       "y": 0.159061,
+       "width": 0.104062,
+       "height": 0.012851
+      }
+     },
+     {
+      "index": 3,
+      "text": "6,",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.362624,
+       "y": 0.159008,
+       "width": 0.016174,
+       "height": 0.015201
+      }
+     },
+     {
+      "index": 4,
+      "text": "2026",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.387856,
+       "y": 0.159008,
+       "width": 0.04916,
+       "height": 0.012904
+      }
+     },
+     {
+      "index": 5,
+      "text": "for",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.444634,
+       "y": 0.158848,
+       "width": 0.02681,
+       "height": 0.013064
+      }
+     },
+     {
+      "index": 6,
+      "text": "PT",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.479245,
+       "y": 0.159061,
+       "width": 0.027017,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 7,
+      "text": "Sinergi",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.514108,
+       "y": 0.158848,
+       "width": 0.068604,
+       "height": 0.016564
+      }
+     },
+     {
+      "index": 8,
+      "text": "Abadi",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.590627,
+       "y": 0.159061,
+       "width": 0.056938,
+       "height": 0.012851
+      }
+     },
+     {
+      "index": 9,
+      "text": "Sentosa.",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.65651,
+       "y": 0.158848,
+       "width": 0.087271,
+       "height": 0.013064
+      }
+     }
+    ]
+   },
+   {
+    "index": 3,
+    "text": "Total Processed Invoices: 14,820 units across 3 regional hubs.",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118173,
+     "y": 0.186785,
+     "width": 0.633226,
+     "height": 0.016404
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "Total",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118173,
+       "y": 0.186838,
+       "width": 0.048726,
+       "height": 0.012851
+      }
+     },
+     {
+      "index": 1,
+      "text": "Processed",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.176621,
+       "y": 0.186838,
+       "width": 0.104657,
+       "height": 0.012851
+      }
+     },
+     {
+      "index": 2,
+      "text": "Invoices:",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.291412,
+       "y": 0.186838,
+       "width": 0.086128,
+       "height": 0.012851
+      }
+     },
+     {
+      "index": 3,
+      "text": "14,820",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.388405,
+       "y": 0.186785,
+       "width": 0.066363,
+       "height": 0.015202
+      }
+     },
+     {
+      "index": 4,
+      "text": "units",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.463689,
+       "y": 0.186838,
+       "width": 0.045958,
+       "height": 0.012852
+      }
+     },
+     {
+      "index": 5,
+      "text": "across",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.517722,
+       "y": 0.190126,
+       "width": 0.065654,
+       "height": 0.009563
+      }
+     },
+     {
+      "index": 6,
+      "text": "3",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.591588,
+       "y": 0.186785,
+       "width": 0.010729,
+       "height": 0.012922
+      }
+     },
+     {
+      "index": 7,
+      "text": "regional",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.611193,
+       "y": 0.186838,
+       "width": 0.078281,
+       "height": 0.016351
+      }
+     },
+     {
+      "index": 8,
+      "text": "hubs.",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.698944,
+       "y": 0.186838,
+       "width": 0.052455,
+       "height": 0.012852
+      }
+     }
+    ]
+   },
+   {
+    "index": 4,
+    "text": "Total Approved Amount: USD 248,950.75 payable within 30 days.",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118173,
+     "y": 0.214404,
+     "width": 0.663765,
+     "height": 0.016563
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "Total",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118173,
+       "y": 0.214616,
+       "width": 0.048726,
+       "height": 0.012851
+      }
+     },
+     {
+      "index": 1,
+      "text": "Approved",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.174859,
+       "y": 0.214616,
+       "width": 0.096262,
+       "height": 0.016157
+      }
+     },
+     {
+      "index": 2,
+      "text": "Amount:",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.279127,
+       "y": 0.214616,
+       "width": 0.083177,
+       "height": 0.012851
+      }
+     },
+     {
+      "index": 3,
+      "text": "USD",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.372484,
+       "y": 0.214404,
+       "width": 0.04527,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 4,
+      "text": "248,950.75",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.42599,
+       "y": 0.214563,
+       "width": 0.112892,
+       "height": 0.015202
+      }
+     },
+     {
+      "index": 5,
+      "text": "payable",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.547667,
+       "y": 0.214616,
+       "width": 0.077663,
+       "height": 0.016351
+      }
+     },
+     {
+      "index": 6,
+      "text": "within",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.632696,
+       "y": 0.214616,
+       "width": 0.056824,
+       "height": 0.012763
+      }
+     },
+     {
+      "index": 7,
+      "text": "30",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.698418,
+       "y": 0.214563,
+       "width": 0.023379,
+       "height": 0.012922
+      }
+     },
+     {
+      "index": 8,
+      "text": "days.",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.730033,
+       "y": 0.214616,
+       "width": 0.051905,
+       "height": 0.016351
+      }
+     }
+    ]
+   }
+  ],
+  "render_150_white_out": {
+   "dark": 0,
+   "h": 1651,
+   "sha256": "42823383515e2984eb705fa6e2d80d89ef17046cf1408c0e07dccd39e8f9e388",
+   "w": 1275
+  },
+  "render_72": {
+   "dark": 5079,
+   "h": 792,
+   "sha256": "c03b1e0ca38ef8ed40967cb04abbd329e131a4bc4fb23a3104fb14de5cc3a1f9",
+   "w": 612
+  },
+  "visible": 212,
+  "width_pt": 612
+ },
+ "rotate-90-digital": {
+  "boxed": true,
+  "height_pt": 612,
+  "image_coverage": 0,
+  "lines": [
+   {
+    "index": 0,
+    "text": "Date: December 6, 2026",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.798013,
+     "y": 0.119409,
+     "width": 0.015202,
+     "height": 0.246394
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "Date:",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.800311,
+       "y": 0.119409,
+       "width": 0.012851,
+       "height": 0.050899
+      }
+     },
+     {
+      "index": 1,
+      "text": "December",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.800311,
+       "y": 0.180441,
+       "width": 0.012851,
+       "height": 0.104062
+      }
+     },
+     {
+      "index": 2,
+      "text": "6,",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.798013,
+       "y": 0.291412,
+       "width": 0.015202,
+       "height": 0.016173
+      }
+     },
+     {
+      "index": 3,
+      "text": "2026",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.800311,
+       "y": 0.316644,
+       "width": 0.012904,
+       "height": 0.049159
+      }
+     }
+    ]
+   },
+   {
+    "index": 1,
+    "text": "PT Sinergi Abadi Sentosa Archive",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.824588,
+     "y": 0.119409,
+     "width": 0.016563,
+     "height": 0.341856
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "PT",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.828283,
+       "y": 0.119409,
+       "width": 0.012657,
+       "height": 0.027015
+      }
+     },
+     {
+      "index": 1,
+      "text": "Sinergi",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.824588,
+       "y": 0.154271,
+       "width": 0.016563,
+       "height": 0.068605
+      }
+     },
+     {
+      "index": 2,
+      "text": "Abadi",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.828088,
+       "y": 0.230791,
+       "width": 0.012852,
+       "height": 0.056938
+      }
+     },
+     {
+      "index": 3,
+      "text": "Sentosa",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.828088,
+       "y": 0.296673,
+       "width": 0.013063,
+       "height": 0.081942
+      }
+     },
+     {
+      "index": 4,
+      "text": "Archive",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.828088,
+       "y": 0.385935,
+       "width": 0.012852,
+       "height": 0.07533
+      }
+     }
+    ]
+   },
+   {
+    "index": 2,
+    "text": "Tracking Code: ROT-2026-9018",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.852366,
+     "y": 0.118173,
+     "width": 0.016581,
+     "height": 0.325203
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "Tracking",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.852366,
+       "y": 0.118173,
+       "width": 0.016352,
+       "height": 0.085647
+      }
+     },
+     {
+      "index": 1,
+      "text": "Code:",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.855866,
+       "y": 0.212856,
+       "width": 0.013063,
+       "height": 0.057876
+      }
+     },
+     {
+      "index": 2,
+      "text": "ROT-2026-9018",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.855866,
+       "y": 0.280912,
+       "width": 0.013081,
+       "height": 0.162464
+      }
+     }
+    ]
+   },
+   {
+    "index": 3,
+    "text": "ROTATED DOCUMENT VERIFICATION",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.883644,
+     "y": 0.119454,
+     "width": 0.013081,
+     "height": 0.410644
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "ROTATED",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.883644,
+       "y": 0.119454,
+       "width": 0.013081,
+       "height": 0.106281
+      }
+     },
+     {
+      "index": 1,
+      "text": "DOCUMENT",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.883644,
+       "y": 0.235069,
+       "width": 0.013081,
+       "height": 0.129934
+      }
+     },
+     {
+      "index": 2,
+      "text": "VERIFICATION",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.883644,
+       "y": 0.371912,
+       "width": 0.013081,
+       "height": 0.158186
+      }
+     }
+    ]
+   }
+  ],
+  "render_150_white_out": {
+   "dark": 0,
+   "h": 1275,
+   "sha256": "42823383515e2984eb705fa6e2d80d89ef17046cf1408c0e07dccd39e8f9e388",
+   "w": 1651
+  },
+  "render_72": {
+   "dark": 2515,
+   "h": 612,
+   "sha256": "11b7efb1eb938202d410ae80b9f2d388164cb2d91527b5d4c171a383c48f86e6",
+   "w": 792
+  },
+  "visible": 100,
+  "width_pt": 792
+ },
+ "text-layer-odd": {
+  "boxed": true,
+  "height_pt": 792,
+  "image_coverage": 0,
+  "lines": [
+   {
+    "index": 0,
+    "text": "START 😀 END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.103275,
+     "width": 0.393693,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.103293,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "😀",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.199817,
+       "y": 0.106793,
+       "width": 0.010935,
+       "height": 0.009563
+      }
+     },
+     {
+      "index": 2,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.219879,
+       "y": 0.103505,
+       "width": 0.045271,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 3,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.272997,
+       "y": 0.103275,
+       "width": 0.086218,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.368641,
+       "y": 0.103275,
+       "width": 0.046117,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 5,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.423085,
+       "y": 0.103293,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 1,
+    "text": "START END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.131053,
+     "width": 0.393693,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.131071,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.219879,
+       "y": 0.131283,
+       "width": 0.045271,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.272997,
+       "y": 0.131053,
+       "width": 0.086218,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 3,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.368641,
+       "y": 0.131053,
+       "width": 0.046117,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.423085,
+       "y": 0.131071,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 2,
+    "text": "START END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.158831,
+     "width": 0.392412,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.158848,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.218598,
+       "y": 0.159061,
+       "width": 0.045271,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.271716,
+       "y": 0.158831,
+       "width": 0.086218,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 3,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.367359,
+       "y": 0.158831,
+       "width": 0.046118,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.421804,
+       "y": 0.158848,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 3,
+    "text": "START END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.186609,
+     "width": 0.393693,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.186626,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.219879,
+       "y": 0.186838,
+       "width": 0.045271,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.272997,
+       "y": 0.186609,
+       "width": 0.086218,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 3,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.368641,
+       "y": 0.186609,
+       "width": 0.046117,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.423085,
+       "y": 0.186626,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 4,
+    "text": "START END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.214386,
+     "width": 0.393693,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.214404,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.219879,
+       "y": 0.214616,
+       "width": 0.045271,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.272997,
+       "y": 0.214386,
+       "width": 0.086218,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 3,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.368641,
+       "y": 0.214386,
+       "width": 0.046117,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.423085,
+       "y": 0.214404,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 5,
+    "text": "START fi END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.242164,
+     "width": 0.387334,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.242182,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "fi",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.199199,
+       "y": 0.242182,
+       "width": 0.006954,
+       "height": 0.012869
+      }
+     },
+     {
+      "index": 2,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.21352,
+       "y": 0.242394,
+       "width": 0.04527,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 3,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.266637,
+       "y": 0.242164,
+       "width": 0.086219,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.362281,
+       "y": 0.242164,
+       "width": 0.046118,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 5,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.416725,
+       "y": 0.242182,
+       "width": 0.089285,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 6,
+    "text": "START END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.269942,
+     "width": 0.393693,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.26996,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.219879,
+       "y": 0.270172,
+       "width": 0.045271,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.272997,
+       "y": 0.269942,
+       "width": 0.086218,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 3,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.368641,
+       "y": 0.269942,
+       "width": 0.046117,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.423085,
+       "y": 0.26996,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 7,
+    "text": "START END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.29772,
+     "width": 0.393693,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.297737,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.219879,
+       "y": 0.29795,
+       "width": 0.045271,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.272997,
+       "y": 0.29772,
+       "width": 0.086218,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 3,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.368641,
+       "y": 0.29772,
+       "width": 0.046117,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.423085,
+       "y": 0.297737,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 8,
+    "text": "START END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.325497,
+     "width": 0.386053,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.325515,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.212239,
+       "y": 0.325727,
+       "width": 0.04527,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.265356,
+       "y": 0.325497,
+       "width": 0.086219,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 3,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.361,
+       "y": 0.325497,
+       "width": 0.046118,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.415444,
+       "y": 0.325515,
+       "width": 0.089285,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 9,
+    "text": "START END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.353275,
+     "width": 0.386053,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.353293,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.212239,
+       "y": 0.353505,
+       "width": 0.04527,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.265356,
+       "y": 0.353275,
+       "width": 0.086219,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 3,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.361,
+       "y": 0.353275,
+       "width": 0.046118,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.415444,
+       "y": 0.353293,
+       "width": 0.089285,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 10,
+    "text": "START \u003c\u003e\u0026\" END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.381053,
+     "width": 0.392412,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.381071,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "\u003c\u003e\u0026\"",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.200503,
+       "y": 0.381283,
+       "width": 0.009837,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.218598,
+       "y": 0.381283,
+       "width": 0.045271,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 3,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.271716,
+       "y": 0.381053,
+       "width": 0.086218,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.367359,
+       "y": 0.381053,
+       "width": 0.046118,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 5,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.421804,
+       "y": 0.381071,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 11,
+    "text": "START ́ END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.408831,
+     "width": 0.386053,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.408849,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "́",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.200458,
+       "y": 0.409061,
+       "width": 0.002013,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.212239,
+       "y": 0.409061,
+       "width": 0.04527,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 3,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.265356,
+       "y": 0.408831,
+       "width": 0.086219,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.361,
+       "y": 0.408831,
+       "width": 0.046118,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 5,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.415444,
+       "y": 0.408849,
+       "width": 0.089285,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 12,
+    "text": "START END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.436609,
+     "width": 0.40003,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.436626,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.226216,
+       "y": 0.436838,
+       "width": 0.04527,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.279333,
+       "y": 0.436609,
+       "width": 0.086219,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 3,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.374977,
+       "y": 0.436609,
+       "width": 0.046118,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.429422,
+       "y": 0.436626,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 13,
+    "text": "START � END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.464386,
+     "width": 0.393693,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.464404,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "�",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.200503,
+       "y": 0.467904,
+       "width": 0.009631,
+       "height": 0.009369
+      }
+     },
+     {
+      "index": 2,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.219879,
+       "y": 0.464616,
+       "width": 0.045271,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 3,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.272997,
+       "y": 0.464386,
+       "width": 0.086218,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.368641,
+       "y": 0.464386,
+       "width": 0.046117,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 5,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.423085,
+       "y": 0.464404,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   },
+   {
+    "index": 14,
+    "text": "START END WORDS FOR LENGTH",
+    "confidence": null,
+    "bounding_box": {
+     "x": 0.118676,
+     "y": 0.492164,
+     "width": 0.393693,
+     "height": 0.013081
+    },
+    "words": [
+     {
+      "index": 0,
+      "text": "START",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.118676,
+       "y": 0.492182,
+       "width": 0.0735,
+       "height": 0.013063
+      }
+     },
+     {
+      "index": 1,
+      "text": "END",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.219879,
+       "y": 0.492394,
+       "width": 0.045271,
+       "height": 0.012657
+      }
+     },
+     {
+      "index": 2,
+      "text": "WORDS",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.272997,
+       "y": 0.492164,
+       "width": 0.086218,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 3,
+      "text": "FOR",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.368641,
+       "y": 0.492164,
+       "width": 0.046117,
+       "height": 0.013081
+      }
+     },
+     {
+      "index": 4,
+      "text": "LENGTH",
+      "confidence": null,
+      "bounding_box": {
+       "x": 0.423085,
+       "y": 0.492182,
+       "width": 0.089284,
+       "height": 0.013063
+      }
+     }
+    ]
+   }
+  ],
+  "render_150_white_out": {
+   "dark": 1043,
+   "h": 1651,
+   "sha256": "d22346ccc154dbc1a26d1010ce561f297398fdbd68ebbb3a216f6450a9d3b693",
+   "w": 1275
+  },
+  "render_72": {
+   "dark": 10967,
+   "h": 792,
+   "sha256": "2dda6767b01699e847910f250e5b73a40affb2d93641463dcd983f26f00a752f",
+   "w": 612
+  },
+  "visible": 339,
+  "width_pt": 612
+ }
+}
