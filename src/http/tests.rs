@@ -669,3 +669,71 @@ async fn documentation_can_be_turned_off() {
     assert_eq!(text_of(&s, "/docs/").await.0, 404);
     assert_eq!(text_of(&s, "/openapi.json").await.0, 404);
 }
+
+/// Dokumentasi Swagger berbahasa Indonesia: teks yang disalin dari kontrak layanan lama harus
+/// diterjemahkan. Kata-kata ini tidak muncul dalam kalimat Indonesia.
+#[test]
+fn swagger_text_is_written_in_indonesian() {
+    const ENGLISH: [&str; 12] = [
+        "the", "of", "and", "is", "are", "with", "this", "that", "to", "for", "not", "when",
+    ];
+    fn walk(node: &Value, found: &mut Vec<String>) {
+        match node {
+            Value::Array(items) => items.iter().for_each(|v| walk(v, found)),
+            Value::Object(map) => {
+                for (key, value) in map {
+                    match value.as_str() {
+                        Some(text) if key == "description" || key == "summary" => {
+                            // Isi `kode` adalah nama field dan nilai, bukan kalimat.
+                            let prose = text.split('`').step_by(2).collect::<Vec<_>>().join(" ");
+                            let english = prose
+                                .split(|c: char| !c.is_ascii_alphabetic() && c != '-')
+                                .any(|w| ENGLISH.contains(&w.to_ascii_lowercase().as_str()));
+                            if english {
+                                found.push(text.to_string());
+                            }
+                        }
+                        _ => walk(value, found),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    walk(&super::docs::spec("/api/v1"), &mut found);
+    assert!(found.is_empty(), "belum berbahasa Indonesia: {found:#?}");
+}
+
+/// Swagger UI mengisi sendiri kolom formulir yang tidak punya contoh: angka menjadi `1`, teks
+/// menjadi `string`, lalu ikut terkirim. `match_threshold=1` membuat semua wajah `no_match`, dan
+/// `page_to=1` diam-diam hanya membaca halaman pertama. Kolom opsional harus tampil kosong.
+#[test]
+fn swagger_does_not_prefill_optional_form_fields() {
+    let spec = super::docs::spec("/api/v1");
+    let mut prefilled = Vec::new();
+    for (path, item) in spec["paths"].as_object().unwrap() {
+        let Some(schema) = item.pointer("/post/requestBody/content/multipart~1form-data/schema")
+        else {
+            continue;
+        };
+        let schema = match schema["$ref"].as_str() {
+            Some(name) => &spec["components"]["schemas"][name.rsplit('/').next().unwrap()],
+            None => schema,
+        };
+        let required = schema["required"].as_array().cloned().unwrap_or_default();
+        for (name, field) in schema["properties"].as_object().unwrap() {
+            let chosen_for_the_user = field.get("example").is_some()
+                || field.get("default").is_some()
+                || field.get("enum").is_some();
+            let typed = matches!(
+                field["type"].as_str(),
+                Some("string" | "number" | "integer")
+            ) && field["format"] != "binary";
+            if typed && !chosen_for_the_user && !required.contains(&Value::from(name.clone())) {
+                prefilled.push(format!("{path} {name}"));
+            }
+        }
+    }
+    assert!(prefilled.is_empty(), "akan diisi sendiri: {prefilled:?}");
+}

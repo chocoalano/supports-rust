@@ -492,7 +492,7 @@ impl Check<'_> {
     }
 
     fn literal(&mut self, name: &str, default: &str, expected: &str, allowed: [&str; 3]) -> String {
-        let sent = self.form.fields.get(name);
+        let sent = self.form.fields.get(name).filter(|v| !v.is_empty());
         if sent.is_none() && !self.form.strays.contains_key(name) {
             return default.to_string();
         }
@@ -525,7 +525,12 @@ impl Check<'_> {
             );
             return None;
         }
-        let raw = self.form.fields.get(name)?.clone();
+        let raw = self
+            .form
+            .fields
+            .get(name)
+            .filter(|v| !v.is_empty())?
+            .clone();
         let trimmed = raw.trim();
         if trimmed.len() > MAX_INTEGER_CHARS {
             self.add(

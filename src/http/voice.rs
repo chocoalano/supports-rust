@@ -57,7 +57,7 @@ impl Input {
             .await
             .map_err(|_| invalid("The multipart body could not be read."))?;
         let settings = &state.settings;
-        let (audio, fields, extra) =
+        let (audio, mut fields, extra) =
             Form::read(multipart, &settings.temp_dir, settings.max_audio_bytes)
                 .await
                 .map_err(refused)?
@@ -65,6 +65,8 @@ impl Input {
         if extra {
             return Err(invalid("The only file a conversation accepts is `audio`."));
         }
+        // Seperti FastAPI: field form yang kosong berarti tidak dikirim.
+        fields.retain(|_, value| value.as_str() != Some(""));
         Ok(Input { fields, audio })
     }
 

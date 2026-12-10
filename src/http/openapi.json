@@ -18,7 +18,7 @@
   "paths": {
       "/face/verify-image": {
         "post": {
-          "description": "Similarity only — this endpoint makes no claim that anybody was alive.\n\nA still cannot carry a liveness signal: head pose is measured across frames\nand a photograph has one. Whoever calls this owns that question and must\nanswer it some other way; sending a photograph here and treating `passed` as\nproof of presence would be trusting whatever produced the file.\n\n`min_match_ratio` is absent for the same kind of reason: there is one probe,\nso a ratio over probes has nothing to range over. The agreement that a clip\ngets from its frames comes from the reference set here instead - see\n`FSA_MIN_REFERENCE_MATCHES` and `FSA_IMAGE_TOP_K_REFERENCES`.",
+          "description": "Hanya mengukur kemiripan: rute ini tidak menyatakan bahwa orangnya benar-benar hadir (hidup).\n\nFoto diam tidak bisa membawa tanda kehadiran: gerak kepala diukur lintas frame, sedangkan foto hanya satu. Pemanggil yang bertanggung jawab atas hal itu dan harus memastikannya dengan cara lain; mengirim foto ke sini lalu menganggap `passed` sebagai bukti kehadiran sama dengan mempercayai apa pun yang menghasilkan berkas itu.\n\n`min_match_ratio` tidak ada karena alasan serupa: hanya ada satu foto yang diperiksa, jadi tidak ada rasio yang bisa dihitung. Kesepakatan yang pada video datang dari banyak frame, di sini datang dari kumpulan foto rujukan; lihat `FSA_MIN_REFERENCE_MATCHES` dan `FSA_IMAGE_TOP_K_REFERENCES`.",
           "operationId": "verify_face_image_api_v1_face_verify_image_post",
           "parameters": [
             {
@@ -27,8 +27,7 @@
               "required": false,
               "schema": {
                 "type": "string",
-                "nullable": true,
-                "title": "X-Tenant"
+                "nullable": true
               }
             },
             {
@@ -37,8 +36,7 @@
               "required": false,
               "schema": {
                 "type": "string",
-                "nullable": true,
-                "title": "X-Api-Key"
+                "nullable": true
               }
             }
           ],
@@ -61,7 +59,7 @@
                   }
                 }
               },
-              "description": "Successful Response"
+              "description": "Berhasil"
             },
             "401": {
               "content": {
@@ -71,7 +69,7 @@
                   }
                 }
               },
-              "description": "Missing or unrecognised API key"
+              "description": "API key tidak dikirim atau tidak dikenal"
             },
             "413": {
               "content": {
@@ -81,7 +79,7 @@
                   }
                 }
               },
-              "description": "Upload too large"
+              "description": "Unggahan terlalu besar"
             },
             "415": {
               "content": {
@@ -91,7 +89,7 @@
                   }
                 }
               },
-              "description": "Unsupported media type"
+              "description": "Jenis berkas tidak didukung"
             },
             "422": {
               "content": {
@@ -101,7 +99,7 @@
                   }
                 }
               },
-              "description": "Bad upload or no usable face"
+              "description": "Unggahan tidak sah atau tidak ada wajah yang bisa dipakai"
             },
             "429": {
               "content": {
@@ -111,7 +109,7 @@
                   }
                 }
               },
-              "description": "Too many requests for this key"
+              "description": "Terlalu banyak permintaan untuk key ini"
             },
             "503": {
               "content": {
@@ -121,10 +119,10 @@
                   }
                 }
               },
-              "description": "Face engine unavailable"
+              "description": "Mesin wajah tidak tersedia"
             }
           },
-          "summary": "Measure how similar one captured photo is to 5 reference photos",
+          "summary": "Ukur kemiripan satu foto tangkapan dengan 5 foto rujukan",
           "tags": [
             "Wajah"
           ]
@@ -132,7 +130,7 @@
       },
     "/ocr/extract": {
       "post": {
-        "description": "Stateless: the document is read and forgotten. The answer is the pages, in order.\n\nA request is all or nothing - a page that cannot be read, or a deadline that runs out,\nis an error and never a shorter list marked completed. A page range chosen with\n`page_from`/`page_to` is the scope of the request, not a partial result.\n\nOCR dimatikan secara bawaan; nyalakan dengan `FSA_OCR_ENABLED=true` dan pasang Tesseract serta data bahasanya (lihat packaging/BACA-DULU.md). `GET /ocr/ready` menjawab apakah dokumen bisa dibaca sekarang.",
+        "description": "Tanpa penyimpanan: dokumen dibaca lalu dilupakan. Jawabannya adalah halaman-halaman, berurutan.\n\nSatu permintaan berlaku semua-atau-tidak-sama-sekali: halaman yang tidak bisa dibaca, atau tenggat yang habis, adalah galat, bukan daftar yang lebih pendek yang ditandai selesai. Rentang halaman lewat `page_from`/`page_to` adalah cakupan permintaan, bukan hasil sebagian.\n\nOCR dimatikan secara bawaan; nyalakan dengan `FSA_OCR_ENABLED=true` dan pasang Tesseract serta data bahasanya (lihat packaging/BACA-DULU.md). `GET /ocr/ready` menjawab apakah dokumen bisa dibaca sekarang.",
         "operationId": "extract_api_v1_ocr_extract_post",
         "parameters": [
           {
@@ -140,7 +138,6 @@
             "name": "X-Tenant",
             "required": false,
             "schema": {
-              "title": "X-Tenant",
               "type": "string",
               "nullable": true
             }
@@ -150,7 +147,6 @@
             "name": "X-API-Key",
             "required": false,
             "schema": {
-              "title": "X-Api-Key",
               "type": "string",
               "nullable": true
             }
@@ -175,7 +171,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Berhasil"
           },
           "401": {
             "content": {
@@ -185,7 +181,7 @@
                 }
               }
             },
-            "description": "Missing or unrecognised API key"
+            "description": "API key tidak dikirim atau tidak dikenal"
           },
           "413": {
             "content": {
@@ -195,7 +191,7 @@
                 }
               }
             },
-            "description": "Too large: `details.limit` is one of `upload_bytes`, `image_pixels`, `pdf_pages`, `rendered_pixels`, `cumulative_rendered_pixels`, `response_bytes`"
+            "description": "Terlalu besar: `details.limit` menyebut batas yang dilampaui, yaitu `upload_bytes`, `image_pixels`, `pdf_pages`, `rendered_pixels`, `cumulative_rendered_pixels`, atau `response_bytes`"
           },
           "415": {
             "content": {
@@ -205,7 +201,7 @@
                 }
               }
             },
-            "description": "Not a PNG or a PDF"
+            "description": "Bukan PNG atau PDF"
           },
           "422": {
             "content": {
@@ -215,7 +211,7 @@
                 }
               }
             },
-            "description": "Empty, corrupt or password-protected document; a parameter outside its contract; a language not on the allow-list"
+            "description": "Dokumen kosong, rusak, atau dikunci kata sandi; parameter di luar ketentuan; atau bahasa yang tidak diizinkan"
           },
           "429": {
             "content": {
@@ -225,7 +221,7 @@
                 }
               }
             },
-            "description": "Too many requests for this key"
+            "description": "Terlalu banyak permintaan untuk key ini"
           },
           "499": {
             "content": {
@@ -235,7 +231,7 @@
                 }
               }
             },
-            "description": "The client disconnected (nobody reads this)"
+            "description": "Klien memutus sambungan (jawaban ini tidak ada yang membaca)"
           },
           "500": {
             "content": {
@@ -245,7 +241,7 @@
                 }
               }
             },
-            "description": "The OCR engine failed on this document"
+            "description": "Mesin OCR gagal membaca dokumen ini"
           },
           "503": {
             "content": {
@@ -255,7 +251,7 @@
                 }
               }
             },
-            "description": "OCR disabled, engine or language data unavailable, or the queue is full (`busy`, with `Retry-After`)"
+            "description": "OCR dimatikan, mesin atau data bahasa belum tersedia, atau antrean penuh (`busy`, disertai `Retry-After`)"
           },
           "504": {
             "content": {
@@ -265,10 +261,10 @@
                 }
               }
             },
-            "description": "The processing deadline was exceeded"
+            "description": "Tenggat pemrosesan terlampaui"
           }
         },
-        "summary": "Read the text of a PNG or PDF document",
+        "summary": "Baca teks dari dokumen PNG atau PDF",
         "tags": [
           "OCR"
         ]
@@ -276,7 +272,7 @@
     },
     "/ocr/ready": {
       "get": {
-        "description": "Open, like `/health`: a probe has no key. It says ready or why not, and nothing else -\nno path, no library message, no document.",
+        "description": "Terbuka seperti `/health`: pemeriksa tidak punya key. Jawabannya hanya siap atau alasan belum siap, tanpa jalur berkas, pesan pustaka, atau isi dokumen.",
         "operationId": "ready_api_v1_ocr_ready_get",
         "responses": {
           "200": {
@@ -287,7 +283,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Berhasil"
           },
           "503": {
             "content": {
@@ -297,10 +293,10 @@
                 }
               }
             },
-            "description": "Not ready, and why"
+            "description": "Belum siap, beserta alasannya"
           }
         },
-        "summary": "Whether OCR could read a document right now",
+        "summary": "Apakah OCR bisa membaca dokumen sekarang",
         "tags": [
           "OCR"
         ]
@@ -329,7 +325,7 @@
               }
             },
             "multipart/form-data": {
-              "schema": {"type": "object", "required": ["audio"], "properties": {"audio": {"type": "string", "format": "binary", "description": "Rekaman WAV, pengganti `message`."}, "language": {"type": "string", "description": "Bahasa rekaman, misalnya `id`."}, "session_id": {"type": "string", "maxLength": 64}, "stream": {"type": "boolean", "default": false}, "speak": {"type": "boolean", "default": false, "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."}, "voice": {"type": "string", "enum": ["default", "id_male", "id_female"]}}}
+              "schema": {"type": "object", "required": ["audio"], "properties": {"audio": {"type": "string", "format": "binary", "description": "Rekaman WAV, pengganti `message`."}, "language": { "example": "", "type": "string", "description": "Bahasa rekaman, misalnya `id`."}, "session_id": { "example": "", "type": "string", "maxLength": 64}, "stream": {"type": "boolean", "default": false}, "speak": {"type": "boolean", "default": false, "description": "Sertakan jawaban sebagai MP3 (`audio.base64`)."}, "voice": {"type": "string", "enum": ["default", "id_male", "id_female"]}}}
             }
           }
         },
@@ -613,10 +609,12 @@
                     "description": "Rekaman WAV, pengganti `message`."
                   },
                   "language": {
+                    "example": "",
                     "type": "string",
                     "description": "Bahasa rekaman, misalnya `id`."
                   },
                   "session_id": {
+                    "example": "",
                     "type": "string",
                     "maxLength": 64
                   },
@@ -733,10 +731,12 @@
                     "description": "Rekaman WAV, pengganti `message`."
                   },
                   "language": {
+                    "example": "",
                     "type": "string",
                     "description": "Bahasa rekaman, misalnya `id`."
                   },
                   "session_id": {
+                    "example": "",
                     "type": "string"
                   },
                   "speak": {
@@ -1328,6 +1328,7 @@
                     "description": "Rekaman WAV, pengganti `message`."
                   },
                   "language": {
+                    "example": "",
                     "type": "string",
                     "description": "Bahasa rekaman, misalnya `id`."
                   },
@@ -1611,6 +1612,7 @@
                     "description": "Rekaman WAV, pengganti `message`."
                   },
                   "language": {
+                    "example": "",
                     "type": "string",
                     "description": "Bahasa rekaman, misalnya `id`."
                   },
@@ -2102,7 +2104,7 @@
                 "required": ["audio"],
                 "properties": {
                   "audio": { "type": "string", "format": "binary", "description": "Berkas WAV (PCM 8/16/24/32-bit atau float)." },
-                  "language": { "type": "string", "description": "Kode bahasa, misalnya `id` atau `en`. Kosong: pakai bahasa bawaan server atau deteksi otomatis." },
+                  "language": { "example": "", "type": "string", "description": "Kode bahasa, misalnya `id` atau `en`. Kosong: pakai bahasa bawaan server atau deteksi otomatis." },
                   "include_segments": { "type": "boolean", "default": false, "description": "Sertakan potongan teks beserta waktunya." }
                 }
               }
@@ -2163,58 +2165,50 @@
       "Body_verify_face_image_api_v1_face_verify_image_post": {
         "properties": {
           "image": {
-            "description": "The captured photo of the person to check.",
-            "title": "Image",
+            "description": "Foto tangkapan orang yang diperiksa.",
             "type": "string",
             "format": "binary"
           },
           "images": {
-            "description": "Reference photos of one person (5 by default).",
+            "description": "Foto rujukan satu orang (bawaannya 5).",
             "items": {
               "type": "string",
               "format": "binary"
             },
-            "title": "Images",
             "type": "array"
           },
           "include_capture": {
             "default": false,
-            "description": "Return the capture the score was measured on, as base64 JPEG, on `capture.image_base64`. A caller filing a picture beside an attendance record wants the one that was actually compared, downscaled by this service, rather than the full-size upload it sent.",
-            "title": "Include Capture",
+            "description": "Kembalikan foto yang diukur sebagai JPEG base64 pada `capture.image_base64`. Pemanggil yang menyimpan foto di samping catatan kehadiran membutuhkan foto yang benar-benar dibandingkan (sudah diperkecil layanan), bukan unggahan ukuran penuhnya.",
             "type": "boolean"
           },
           "match_threshold": {
+            "example": "",
             "maximum": 1.0,
             "minimum": -1.0,
             "type": "number",
             "nullable": true,
-            "description": "Override the configured similarity threshold for this request.",
-            "title": "Match Threshold"
+            "description": "Ganti ambang kemiripan bawaan untuk permintaan ini saja."
           }
         },
         "required": [
           "images",
           "image"
         ],
-        "title": "Body_verify_face_image_api_v1_face_verify_image_post",
         "type": "object"
       },
       "BoundingBox": {
         "properties": {
           "height": {
-            "title": "Height",
             "type": "integer"
           },
           "width": {
-            "title": "Width",
             "type": "integer"
           },
           "x": {
-            "title": "X",
             "type": "integer"
           },
           "y": {
-            "title": "Y",
             "type": "integer"
           }
         },
@@ -2224,11 +2218,10 @@
           "width",
           "height"
         ],
-        "title": "BoundingBox",
         "type": "object"
       },
       "CaptureReport": {
-        "description": "What was found in the one still that was sent to be checked.",
+        "description": "Apa yang ditemukan pada foto tangkapan yang dikirim untuk diperiksa.",
         "properties": {
           "bbox": {
             "nullable": true,
@@ -2240,58 +2233,48 @@
           },
           "best_reference_index": {
             "type": "integer",
-            "nullable": true,
-            "title": "Best Reference Index"
+            "nullable": true
           },
           "detection_score": {
             "type": "number",
-            "nullable": true,
-            "title": "Detection Score"
+            "nullable": true
           },
           "face_detected": {
-            "title": "Face Detected",
             "type": "boolean"
           },
           "face_pixels": {
             "type": "integer",
             "nullable": true,
-            "description": "Shortest side of the face box, in pixels. A small number is why a genuine person can score badly: they stood too far back.",
-            "title": "Face Pixels"
+            "description": "Sisi terpendek kotak wajah, dalam piksel. Angka kecil menjelaskan mengapa orang yang benar bisa mendapat skor rendah: ia berdiri terlalu jauh."
           },
           "faces_found": {
             "default": 0,
-            "description": "How many faces the detector found in the capture.",
-            "title": "Faces Found",
+            "description": "Jumlah wajah yang ditemukan pada foto tangkapan.",
             "type": "integer"
           },
           "image_base64": {
             "type": "string",
             "nullable": true,
-            "description": "The capture itself, JPEG, base64 — returned only when `include_capture` was requested, so the caller files the picture the score was measured on rather than one it kept separately.",
-            "title": "Image Base64"
+            "description": "Foto tangkapannya, JPEG base64. Hanya dikirim bila `include_capture` diminta, agar pemanggil menyimpan foto yang memang diukur, bukan salinan lain yang ia simpan sendiri."
           },
           "matched": {
             "default": false,
-            "title": "Matched",
             "type": "boolean"
           },
           "matched_references": {
             "default": 0,
-            "description": "How many reference photos this capture cleared individually.",
-            "title": "Matched References",
+            "description": "Jumlah foto rujukan yang dilewati ambang oleh foto tangkapan ini, dihitung satu per satu.",
             "type": "integer"
           },
           "similarity": {
             "type": "number",
             "nullable": true,
-            "description": "Best cosine similarity against any reference photo.",
-            "title": "Similarity"
+            "description": "Kemiripan kosinus terbaik terhadap salah satu foto rujukan."
           }
         },
         "required": [
           "face_detected"
         ],
-        "title": "CaptureReport",
         "type": "object"
       },
       "Decision": {
@@ -2300,22 +2283,18 @@
           "no_match",
           "inconclusive"
         ],
-        "title": "Decision",
         "type": "string"
       },
       "ErrorBody": {
         "properties": {
           "code": {
-            "title": "Code",
             "type": "string"
           },
           "details": {
             "additionalProperties": true,
-            "title": "Details",
             "type": "object"
           },
           "message": {
-            "title": "Message",
             "type": "string"
           }
         },
@@ -2323,7 +2302,6 @@
           "code",
           "message"
         ],
-        "title": "ErrorBody",
         "type": "object"
       },
       "ErrorResponse": {
@@ -2335,30 +2313,24 @@
         "required": [
           "error"
         ],
-        "title": "ErrorResponse",
         "type": "object"
       },
       "ImageThresholds": {
         "properties": {
           "inconclusive_band": {
-            "title": "Inconclusive Band",
             "type": "number"
           },
           "match_threshold": {
-            "title": "Match Threshold",
             "type": "number"
           },
           "min_reference_matches": {
-            "title": "Min Reference Matches",
             "type": "integer"
           },
           "reference_match_threshold": {
-            "description": "Cut-off a single reference photo must clear on its own.",
-            "title": "Reference Match Threshold",
+            "description": "Ambang yang harus dicapai satu foto rujukan secara tersendiri.",
             "type": "number"
           },
           "top_k_references": {
-            "title": "Top K References",
             "type": "integer"
           }
         },
@@ -2369,52 +2341,44 @@
           "top_k_references",
           "inconclusive_band"
         ],
-        "title": "ImageThresholds",
         "type": "object"
       },
       "ImageVerificationResponse": {
-        "description": "The answer for a still.\n\nDeliberately the same field names as `VerificationResponse` wherever the two\nmean the same thing, so a caller reading `passed` / `decision` / `score` does\nnot have to branch on which endpoint answered. What is absent is as\nmeaningful: there is no `liveness` block, because a still cannot carry one and\nthis service will not pretend otherwise. Whoever calls this owns that\nquestion.",
+        "description": "Jawaban untuk satu foto.\n\nNama field-nya sengaja sama dengan `VerificationResponse` untuk hal yang artinya sama, supaya pemanggil yang membaca `passed` / `decision` / `score` tidak perlu membedakan rute mana yang menjawab. Yang tidak ada juga bermakna: tidak ada blok `liveness`, karena foto diam tidak bisa membawanya dan layanan ini tidak berpura-pura bisa. Pemanggil yang bertanggung jawab atas hal itu.",
         "properties": {
           "capture": {
             "$ref": "#/components/schemas/CaptureReport"
           },
           "confidence": {
-            "description": "0..1 logistic confidence in the returned decision.",
-            "title": "Confidence",
+            "description": "Keyakinan logistik 0..1 atas keputusan yang diberikan.",
             "type": "number"
           },
           "decision": {
             "$ref": "#/components/schemas/Decision"
           },
           "match": {
-            "description": "True only when the decision is `match`.",
-            "title": "Match",
+            "description": "Bernilai benar hanya bila keputusannya `match`.",
             "type": "boolean"
           },
           "model": {
-            "title": "Model",
             "type": "string"
           },
           "passed": {
-            "description": "The single field to gate on: the capture matches the reference set. It says nothing about whether the person was alive.",
-            "title": "Passed",
+            "description": "Satu field yang dipakai untuk meloloskan: foto tangkapan cocok dengan foto rujukan. Field ini tidak menyatakan apa pun soal apakah orangnya benar-benar hadir (hidup).",
             "type": "boolean"
           },
           "processing_ms": {
-            "title": "Processing Ms",
             "type": "integer"
           },
           "reference": {
             "$ref": "#/components/schemas/ReferenceReport"
           },
           "score": {
-            "description": "Aggregated cosine similarity, -1..1.",
-            "title": "Score",
+            "description": "Kemiripan kosinus gabungan, -1..1.",
             "type": "number"
           },
           "score_percent": {
-            "description": "Aggregated score mapped to 0..100.",
-            "title": "Score Percent",
+            "description": "Skor gabungan yang dipetakan ke 0..100.",
             "type": "number"
           },
           "thresholds": {
@@ -2424,7 +2388,6 @@
             "items": {
               "type": "string"
             },
-            "title": "Warnings",
             "type": "array"
           }
         },
@@ -2441,7 +2404,6 @@
           "model",
           "processing_ms"
         ],
-        "title": "ImageVerificationResponse",
         "type": "object"
       },
       "ReferenceImageReport": {
@@ -2457,90 +2419,74 @@
           "best_video_similarity": {
             "type": "number",
             "nullable": true,
-            "description": "Highest cosine similarity found across video frames.",
-            "title": "Best Video Similarity"
+            "description": "Kemiripan kosinus tertinggi di antara frame video."
           },
           "capture_similarity": {
             "type": "number",
             "nullable": true,
-            "description": "Cosine similarity between this reference photo and the single capture. Set by /face/verify-image only - the two video fields above stay null there, because a still has no frames and a field named after one that quietly held a different statistic is worse than an absent field.",
-            "title": "Capture Similarity"
+            "description": "Kemiripan kosinus antara foto rujukan ini dan foto tangkapan. Hanya diisi oleh /face/verify-image: dua field video di atas tetap null, karena foto tidak punya frame, dan field bernama video yang diam-diam berisi angka lain lebih buruk daripada field yang kosong."
           },
           "detection_score": {
             "type": "number",
             "nullable": true,
-            "description": "Detector confidence, 0..1.",
-            "title": "Detection Score"
+            "description": "Keyakinan pendeteksi wajah, 0..1."
           },
           "face_detected": {
-            "title": "Face Detected",
             "type": "boolean"
           },
           "filename": {
             "type": "string",
-            "nullable": true,
-            "title": "Filename"
+            "nullable": true
           },
           "index": {
-            "description": "Position of the file in the uploaded `images` list.",
-            "title": "Index",
+            "description": "Urutan berkas dalam daftar `images` yang diunggah.",
             "type": "integer"
           },
           "mean_video_similarity": {
             "type": "number",
             "nullable": true,
-            "description": "Mean cosine similarity across face-bearing frames.",
-            "title": "Mean Video Similarity"
+            "description": "Rata-rata kemiripan kosinus pada frame yang memuat wajah."
           },
           "similarity_to_group": {
             "type": "number",
             "nullable": true,
-            "description": "Mean cosine similarity against the other accepted reference photos.",
-            "title": "Similarity To Group"
+            "description": "Rata-rata kemiripan kosinus terhadap foto rujukan lain yang diterima."
           },
           "skip_reason": {
             "type": "string",
-            "nullable": true,
-            "title": "Skip Reason"
+            "nullable": true
           }
         },
         "required": [
           "index",
           "face_detected"
         ],
-        "title": "ReferenceImageReport",
         "type": "object"
       },
       "ReferenceReport": {
         "properties": {
           "accepted": {
-            "title": "Accepted",
             "type": "integer"
           },
           "cohesion": {
             "type": "number",
             "nullable": true,
-            "description": "Mean pairwise cosine similarity between the accepted photos. Low values suggest the photos are not all the same person.",
-            "title": "Cohesion"
+            "description": "Rata-rata kemiripan kosinus antar-pasangan foto yang diterima. Nilai rendah menandakan foto-foto itu mungkin bukan orang yang sama."
           },
           "consistent": {
-            "description": "True when `cohesion` clears the configured cohesion threshold.",
-            "title": "Consistent",
+            "description": "Bernilai benar bila `cohesion` melewati ambang yang dikonfigurasi.",
             "type": "boolean"
           },
           "images": {
             "items": {
               "$ref": "#/components/schemas/ReferenceImageReport"
             },
-            "title": "Images",
             "type": "array"
           },
           "rejected": {
-            "title": "Rejected",
             "type": "integer"
           },
           "submitted": {
-            "title": "Submitted",
             "type": "integer"
           }
         },
@@ -2551,7 +2497,6 @@
           "consistent",
           "images"
         ],
-        "title": "ReferenceReport",
         "type": "object"
       },
       "OcrExtractForm": {
@@ -2559,48 +2504,45 @@
         "properties": {
           "detail": {
             "default": "line",
-            "description": "`page`: page text only (`lines` is empty). `line`: lines with text, confidence and box. `word`: the same, each line carrying its `words`.",
+            "description": "`page`: teks halaman saja (`lines` kosong). `line`: baris beserta teks, keyakinan, dan kotaknya. `word`: sama, dan tiap baris membawa `words`.",
             "enum": [
               "page",
               "line",
               "word"
             ],
-            "title": "Detail",
             "type": "string"
           },
           "file": {
-            "description": "A PNG image or a PDF. What it is is decided from its first bytes and by decoding it - not by its name and not by the Content-Type sent with it.",
-            "title": "File",
+            "description": "Gambar PNG atau berkas PDF. Jenisnya ditentukan dari byte pertama dan dari isinya saat dibuka, bukan dari nama berkas atau Content-Type yang dikirim.",
             "type": "string",
             "format": "binary"
           },
           "languages": {
-            "description": "Tesseract language codes, comma or `+` separated, e.g. `ind,eng`. Omitted: the configured default. Each must be on the service's allow-list.",
-            "title": "Languages",
+            "example": "",
+            "description": "Kode bahasa Tesseract, dipisah koma atau `+`, misalnya `ind,eng`. Bila tidak dikirim, dipakai bahasa bawaan. Setiap kode harus ada di daftar bahasa yang diizinkan layanan.",
             "type": "string",
             "nullable": true
           },
           "mode": {
             "default": "auto",
-            "description": "PDF only. `auto`: a page's own text where it has enough, OCR where it does not. `native`: the text layer only - a page without one stays empty, it is never silently read as a picture. `ocr`: every page as a picture. A PNG is always OCR.",
+            "description": "Khusus PDF. `auto`: memakai teks asli halaman bila cukup banyak, OCR bila tidak. `native`: hanya lapisan teks; halaman tanpa teks tetap kosong dan tidak pernah diam-diam dibaca sebagai gambar. `ocr`: setiap halaman dibaca sebagai gambar. PNG selalu lewat OCR.",
             "enum": [
               "auto",
               "native",
               "ocr"
             ],
-            "title": "Mode",
             "type": "string"
           },
           "page_from": {
-            "description": "First page, counting from 1.",
-            "title": "Page From",
+            "example": "",
+            "description": "Halaman pertama, dihitung mulai 1.",
             "minimum": 1.0,
             "type": "integer",
             "nullable": true
           },
           "page_to": {
-            "description": "Last page, inclusive.",
-            "title": "Page To",
+            "example": "",
+            "description": "Halaman terakhir, ikut dibaca.",
             "minimum": 1.0,
             "type": "integer",
             "nullable": true
@@ -2609,7 +2551,6 @@
         "required": [
           "file"
         ],
-        "title": "OcrExtractForm",
         "type": "object"
       },
       "OcrResponse": {
@@ -2618,18 +2559,15 @@
             "items": {
               "$ref": "#/components/schemas/PageOut"
             },
-            "title": "Data",
             "type": "array"
           },
           "meta": {
             "$ref": "#/components/schemas/MetaOut"
           },
           "request_id": {
-            "title": "Request Id",
             "type": "string"
           },
           "success": {
-            "title": "Success",
             "type": "boolean"
           }
         },
@@ -2639,7 +2577,6 @@
           "data",
           "meta"
         ],
-        "title": "OcrResponse",
         "type": "object"
       },
       "MetaOut": {
@@ -2650,15 +2587,12 @@
               "line",
               "word"
             ],
-            "title": "Detail",
             "type": "string"
           },
           "engine": {
-            "title": "Engine",
             "type": "string"
           },
           "engine_version": {
-            "title": "Engine Version",
             "type": "string"
           },
           "file_type": {
@@ -2666,14 +2600,12 @@
               "png",
               "pdf"
             ],
-            "title": "File Type",
             "type": "string"
           },
           "languages": {
             "items": {
               "type": "string"
             },
-            "title": "Languages",
             "type": "array"
           },
           "mode": {
@@ -2682,27 +2614,21 @@
               "native",
               "ocr"
             ],
-            "title": "Mode",
             "type": "string"
           },
           "page_from": {
-            "title": "Page From",
             "type": "integer"
           },
           "page_to": {
-            "title": "Page To",
             "type": "integer"
           },
           "processed_pages": {
-            "title": "Processed Pages",
             "type": "integer"
           },
           "processing_time_ms": {
-            "title": "Processing Time Ms",
             "type": "integer"
           },
           "schema_version": {
-            "title": "Schema Version",
             "type": "string"
           },
           "status": {
@@ -2710,11 +2636,9 @@
               "completed",
               "no_text"
             ],
-            "title": "Status",
             "type": "string"
           },
           "total_pages": {
-            "title": "Total Pages",
             "type": "integer"
           }
         },
@@ -2733,14 +2657,12 @@
           "engine_version",
           "status"
         ],
-        "title": "MetaOut",
         "type": "object"
       },
       "PageOut": {
         "properties": {
           "confidence": {
-            "description": "Mean of the engine's word figures on this page; null for native text. Not a probability that the text is correct.",
-            "title": "Confidence",
+            "description": "Rata-rata angka keyakinan mesin per kata pada halaman ini; null untuk teks asli. Ini bukan peluang bahwa teksnya benar.",
             "type": "number",
             "nullable": true
           },
@@ -2748,27 +2670,23 @@
             "items": {
               "$ref": "#/components/schemas/LineOut"
             },
-            "title": "Lines",
             "type": "array"
           },
           "method": {
-            "description": "What was actually run on this page. `hybrid`: its text layer, plus OCR of what the text layer does not cover (pictures).",
+            "description": "Cara halaman ini benar-benar dibaca. `hybrid`: lapisan teksnya, ditambah OCR untuk bagian yang tidak tercakup lapisan teks (gambar).",
             "enum": [
               "native",
               "ocr",
               "hybrid"
             ],
-            "title": "Method",
             "type": "string"
           },
           "page": {
-            "description": "Page number, from 1.",
-            "title": "Page",
+            "description": "Nomor halaman, mulai 1.",
             "type": "integer"
           },
           "rotation_applied": {
-            "description": "Degrees clockwise the page was turned to read it upright. Boxes are in the upright page.",
-            "title": "Rotation Applied",
+            "description": "Derajat putaran searah jarum jam yang diterapkan agar halaman terbaca tegak. Posisi kotak mengacu pada halaman yang sudah tegak.",
             "type": "integer"
           },
           "status": {
@@ -2776,18 +2694,15 @@
               "completed",
               "no_text"
             ],
-            "title": "Status",
             "type": "string"
           },
           "text": {
-            "title": "Text",
             "type": "string"
           },
           "warnings": {
             "items": {
               "type": "string"
             },
-            "title": "Warnings",
             "type": "array"
           }
         },
@@ -2801,7 +2716,6 @@
           "warnings",
           "rotation_applied"
         ],
-        "title": "PageOut",
         "type": "object"
       },
       "LineOut": {
@@ -2815,22 +2729,18 @@
             "nullable": true
           },
           "confidence": {
-            "description": "Mean of the words' figures; null if none.",
-            "title": "Confidence",
+            "description": "Rata-rata angka keyakinan kata-katanya; null bila tidak ada.",
             "type": "number",
             "nullable": true
           },
           "index": {
-            "title": "Index",
             "type": "integer"
           },
           "text": {
-            "title": "Text",
             "type": "string"
           },
           "words": {
-            "description": "Present only for `detail=word`; absent otherwise.",
-            "title": "Words",
+            "description": "Hanya ada bila `detail=word`.",
             "items": {
               "$ref": "#/components/schemas/WordOut"
             },
@@ -2844,7 +2754,6 @@
           "confidence",
           "bounding_box"
         ],
-        "title": "LineOut",
         "type": "object"
       },
       "WordOut": {
@@ -2858,16 +2767,13 @@
             "nullable": true
           },
           "confidence": {
-            "title": "Confidence",
             "type": "number",
             "nullable": true
           },
           "index": {
-            "title": "Index",
             "type": "integer"
           },
           "text": {
-            "title": "Text",
             "type": "string"
           }
         },
@@ -2877,26 +2783,21 @@
           "confidence",
           "bounding_box"
         ],
-        "title": "WordOut",
         "type": "object"
       },
       "BoxOut": {
-        "description": "Fractions of the page as returned, origin top left: x, y, width, height in 0.0-1.0.",
+        "description": "Pecahan dari ukuran halaman, titik asal di kiri atas: x, y, lebar, dan tinggi bernilai 0.0 sampai 1.0.",
         "properties": {
           "height": {
-            "title": "Height",
             "type": "number"
           },
           "width": {
-            "title": "Width",
             "type": "number"
           },
           "x": {
-            "title": "X",
             "type": "number"
           },
           "y": {
-            "title": "Y",
             "type": "number"
           }
         },
@@ -2906,22 +2807,18 @@
           "width",
           "height"
         ],
-        "title": "BoxOut",
         "type": "object"
       },
       "OcrReadiness": {
         "properties": {
           "engine": {
-            "title": "Engine",
             "type": "string"
           },
           "engine_version": {
-            "title": "Engine Version",
             "type": "string",
             "nullable": true
           },
           "reason": {
-            "title": "Reason",
             "type": "string",
             "nullable": true
           },
@@ -2930,7 +2827,6 @@
               "ready",
               "not_ready"
             ],
-            "title": "Status",
             "type": "string"
           }
         },
@@ -2938,7 +2834,6 @@
           "status",
           "engine"
         ],
-        "title": "OcrReadiness",
         "type": "object"
       },
       "ChatAnswer": {

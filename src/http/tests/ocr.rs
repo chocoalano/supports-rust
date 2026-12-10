@@ -1154,3 +1154,29 @@ async fn wrong_methods_are_405() {
     let request = Request::post(READY).body(Body::empty()).unwrap();
     assert_eq!(call(&t.app, request).await.0, 405);
 }
+
+/// Swagger mengirim kolom yang dibiarkan kosong sebagai teks kosong: sama dengan tidak dikirim.
+#[tokio::test]
+async fn empty_form_values_mean_not_sent() {
+    let pages = (1..=3).map(scanned).collect();
+    let t = setup_with(&[], FakeEngine::new(), pages);
+    let parts = [
+        file("file", "d.pdf", "application/pdf", PDF.to_vec()),
+        text("languages", ""),
+        text("detail", ""),
+        text("mode", ""),
+        text("page_from", ""),
+        text("page_to", ""),
+    ];
+    let (status, _, body) = call(&t.app, post(&parts)).await;
+    assert_eq!(status, 200, "{body}");
+    let meta = &body["meta"];
+    assert_eq!(
+        (&meta["page_from"], &meta["page_to"]),
+        (&json!(1), &json!(3))
+    );
+    assert_eq!(
+        (&meta["detail"], &meta["mode"]),
+        (&json!("line"), &json!("auto"))
+    );
+}
