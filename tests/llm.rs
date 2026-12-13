@@ -153,6 +153,7 @@ fn options(model: &Path) -> Options {
         model: model.to_path_buf(),
         context: 4096,
         threads: 3,
+        gpu: false,
         max_tokens: 123,
         log_file: Some(model.with_extension("log")),
         startup: Duration::from_secs(20),
@@ -239,6 +240,17 @@ fn it_starts_on_the_first_question_and_is_reused() {
     assert_eq!(body["stream"], true);
     assert_eq!(body["max_tokens"], 123);
     assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
+}
+
+fn with_the_gpu_on_the_device_is_left_to_llama_server() {
+    let s = setup("ok");
+    let server = LlamaServer::new(Options {
+        gpu: true,
+        ..options(&s.model)
+    });
+    ask(&server).unwrap();
+    let args = std::fs::read_to_string(s.model.with_extension("args")).unwrap();
+    assert!(!args.lines().any(|a| a == "--device"), "{args}");
 }
 
 fn it_waits_until_the_model_has_loaded() {
@@ -339,7 +351,7 @@ fn main() {
         fake_server(&args);
         return;
     }
-    let tests: [(&str, fn()); 7] = [
+    let tests: [(&str, fn()); 8] = [
         (
             "a_structured_answer_is_asked_with_its_schema_and_parsed",
             a_structured_answer_is_asked_with_its_schema_and_parsed,
@@ -347,6 +359,10 @@ fn main() {
         (
             "it_starts_on_the_first_question_and_is_reused",
             it_starts_on_the_first_question_and_is_reused,
+        ),
+        (
+            "with_the_gpu_on_the_device_is_left_to_llama_server",
+            with_the_gpu_on_the_device_is_left_to_llama_server,
         ),
         (
             "it_waits_until_the_model_has_loaded",

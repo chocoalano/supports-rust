@@ -207,6 +207,7 @@ fn llm_options(settings: &Settings, models: &ChatModels) -> llm::Options {
         model: models.llm_path.clone(),
         context: settings.chat_context_tokens,
         threads: settings.chat_threads,
+        gpu: settings.chat_gpu,
         max_tokens: settings.chat_max_tokens,
         log_file: settings
             .log_file

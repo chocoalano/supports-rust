@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::assistant::{Generator, Message};
+use super::assistant::{Completion, CompletionOptions, Generator, Message};
 
 /// Batas satu jawaban penuh, termasuk membaca prompt di CPU lambat.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(600);
@@ -21,6 +21,8 @@ pub struct Options {
     pub model: PathBuf,
     pub context: u32,
     pub threads: usize,
+    /// `false`: CPU saja. `true`: llama-server menaruh lapisan model di GPU yang ada.
+    pub gpu: bool,
     pub max_tokens: u32,
     /// Keluaran `llama-server`; ditimpa tiap kali dinyalakan.
     pub log_file: Option<PathBuf>,
@@ -113,9 +115,8 @@ impl LlamaServer {
             .args(["--ctx-size", &o.context.to_string()])
             .args(["--threads", &o.threads.to_string()])
             .args(["--parallel", "1"])
-            // Jawaban CS tidak perlu "berpikir" panjang, dan layanan ini khusus CPU.
+            // Jawaban CS tidak perlu "berpikir" panjang.
             .args(["--reasoning", "off"])
-            .args(["--device", "none"])
             .args(["--cache-ram", "0"])
             .arg("--offline")
             .arg("--no-ui")
@@ -123,6 +124,9 @@ impl LlamaServer {
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err);
+        if !o.gpu {
+            command.args(["--device", "none"]);
+        }
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         let child = command
@@ -205,6 +209,70 @@ impl LlamaServer {
 }
 
 impl Generator for LlamaServer {
+    fn model(&self) -> String {
+        self.options
+            .model
+            .file_stem()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    }
+
+    fn complete(
+        &self,
+        messages: &[Message],
+        options: &CompletionOptions,
+        alive: &mut dyn FnMut() -> bool,
+    ) -> Result<Completion, String> {
+        let mut body = json!({
+            "messages": messages,
+            // Dialirkan supaya pemanggil yang pergi menghentikan model.
+            "stream": true,
+            "stream_options": {"include_usage": true},
+            "max_tokens": options.max_tokens,
+            "temperature": options.temperature,
+            "chat_template_kwargs": {"enable_thinking": false},
+        });
+        if let Some(schema) = &options.schema {
+            body["response_format"] = json!({
+                "type": "json_schema",
+                "json_schema": {"name": "jawaban", "schema": schema},
+            });
+        }
+        let mut response = self.post(&body)?;
+        let mut done = Completion {
+            text: String::new(),
+            prompt_tokens: 0,
+            completion_tokens: 0,
+        };
+        for line in BufReader::new(response.body_mut().as_reader()).lines() {
+            let line = line.map_err(|e| format!("jawaban model terputus: {e}"))?;
+            let Some(data) = line.strip_prefix("data: ") else {
+                continue;
+            };
+            if data == "[DONE]" {
+                return Ok(done);
+            }
+            let event: Value =
+                serde_json::from_str(data).map_err(|e| format!("jawaban model: {e}"))?;
+            if let Some(error) = event.get("error") {
+                return Err(format!("llama-server: {error}"));
+            }
+            let count = |name: &str| event["usage"][name].as_u64().map(|n| n as u32);
+            if let Some(tokens) = count("prompt_tokens") {
+                done.prompt_tokens = tokens;
+            }
+            if let Some(tokens) = count("completion_tokens") {
+                done.completion_tokens = tokens;
+            }
+            if let Some(text) = event["choices"][0]["delta"]["content"].as_str() {
+                done.text.push_str(text);
+            }
+            if !alive() {
+                return Err("pemanggil sudah pergi".into());
+            }
+        }
+        Err("jawaban model terputus".into())
+    }
+
     fn structured(
         &self,
         messages: &[Message],

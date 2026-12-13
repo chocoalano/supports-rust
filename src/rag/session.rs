@@ -16,8 +16,23 @@ pub struct Turn {
     pub answer: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub document_id: String,
+    pub title: String,
+}
+
+/// Pertanyaan yang sedang ditanyakan balik kepada penanya.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pending {
+    pub question: String,
+    /// Kosong bila penanya diminta menjelaskan, bukan memilih.
+    pub choices: Vec<Choice>,
+}
+
 struct Session {
     turns: VecDeque<Turn>,
+    pending: Option<Pending>,
     used: Instant,
 }
 
@@ -37,6 +52,27 @@ impl Sessions {
     }
 
     pub fn remember(&self, caller: &str, session: &str, turn: Turn, now: Instant) {
+        self.update(caller, session, now, |s| {
+            s.turns.push_back(turn);
+            while s.turns.len() > KEEP {
+                s.turns.pop_front();
+            }
+        });
+    }
+
+    pub fn ask(&self, caller: &str, session: &str, pending: Pending, now: Instant) {
+        self.update(caller, session, now, |s| s.pending = Some(pending));
+    }
+
+    /// Pertanyaan balik hanya berlaku untuk satu balasan.
+    pub fn take_pending(&self, caller: &str, session: &str, now: Instant) -> Option<Pending> {
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        map.get_mut(&(caller.to_string(), session.to_string()))
+            .filter(|s| now.saturating_duration_since(s.used) <= IDLE)
+            .and_then(|s| s.pending.take())
+    }
+
+    fn update(&self, caller: &str, session: &str, now: Instant, change: impl FnOnce(&mut Session)) {
         let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
         let key = (caller.to_string(), session.to_string());
         map.retain(|_, s| now.saturating_duration_since(s.used) <= IDLE);
@@ -51,13 +87,11 @@ impl Sessions {
         }
         let session = map.entry(key).or_insert_with(|| Session {
             turns: VecDeque::new(),
+            pending: None,
             used: now,
         });
         session.used = now;
-        session.turns.push_back(turn);
-        while session.turns.len() > KEEP {
-            session.turns.pop_front();
-        }
+        change(session);
     }
 }
 

@@ -6,6 +6,7 @@ mod face;
 pub mod face_form;
 mod form;
 mod kb;
+mod llm;
 mod log;
 mod ocr;
 mod quiz;
@@ -303,6 +304,8 @@ pub fn router(state: Arc<AppState>) -> Router {
             &path("/kb/ingest"),
             post(kb::ingest).layer(DefaultBodyLimit::max(kb::MAX_REQUEST)),
         )
+        .route(&path("/llm/complete"), post(llm::complete))
+        .route(&path("/embeddings"), post(llm::embeddings))
         .route(&path("/kb/list"), get(kb::list))
         .route(&path("/kb/{id}"), delete(kb::remove))
         .route(

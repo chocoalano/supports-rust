@@ -163,6 +163,8 @@ pub struct Settings {
     pub chat_max_tokens: u32,
     pub chat_context_tokens: u32,
     pub chat_threads: usize,
+    /// `FSA_CHAT_GPU`: model bahasa memakai GPU (Metal di Mac). Bawaan: CPU saja.
+    pub chat_gpu: bool,
     pub kb_dir: PathBuf,
     pub llm_server: PathBuf,
 
@@ -357,6 +359,7 @@ impl Settings {
             chat_max_tokens,
             chat_context_tokens,
             chat_threads,
+            chat_gpu: p.boolean("FSA_CHAT_GPU", false),
             kb_dir: base.join(p.string("FSA_KB_DIR", "kb")),
             llm_server: base.join(p.string("FSA_LLM_SERVER", llm_server)),
             face,
@@ -784,6 +787,8 @@ mod tests {
         assert_eq!(s.chat_threshold, DEFAULT_THRESHOLD);
         assert_eq!((s.chat_max_tokens, s.chat_context_tokens), (400, 6144));
         assert!(s.chat_threads >= 1);
+        assert!(!s.chat_gpu, "bawaan CPU saja");
+        assert!(load(&[("FSA_CHAT_GPU", "true")]).unwrap().chat_gpu);
         assert!(s.chat_fallback.contains("Maaf"), "{}", s.chat_fallback);
         assert!(s.chat_fallback.contains("CS"), "{}", s.chat_fallback);
         assert_eq!(s.kb_dir, Path::new("/opt/esas pakét/kb"));

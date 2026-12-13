@@ -20,8 +20,8 @@ use super::transcribe::drain;
 use super::voice::{Aloud, Input};
 use super::{AppState, no_store, now};
 use crate::error::ApiError;
-use crate::rag::assistant::{Assistant, Generator, Plan};
-use crate::rag::session::Turn;
+use crate::rag::assistant::{self, Assistant, Generator, Plan};
+use crate::rag::session::{Pending, Turn};
 use crate::rag::store::{Category, Hit};
 use crate::tts;
 
@@ -180,15 +180,27 @@ pub(super) async fn answer(
     let category = question.category;
     let (message, session_id) = checked(&question.message, question.session_id)?;
     let history = state.sessions.history(&caller, &session_id, Instant::now());
-    let plan = tokio::task::spawn_blocking({
+    let pending = state
+        .sessions
+        .take_pending(&caller, &session_id, Instant::now())
+        .filter(|_| category == Category::Cs);
+    // `again` menandai balasan atas pertanyaan balik: tidak ditanya dua kali.
+    let (plan, message, again) = tokio::task::spawn_blocking({
         let (bot, message) = (bot.clone(), message.clone());
         let collect = state.settings.unanswered_enabled && category == Category::Cs;
-        move || {
-            let plan = bot.assistant.plan(category, &message, &history);
-            if collect && matches!(plan, Ok(Plan::NotFound { .. })) {
+        move || -> Result<_, String> {
+            if let Some(pending) = pending
+                && let Some((plan, asked)) = bot
+                    .assistant
+                    .resume(category, &pending, &message, &history)?
+            {
+                return Ok((plan, asked, true));
+            }
+            let plan = bot.assistant.plan(category, &message, &history)?;
+            if collect && matches!(plan, Plan::NotFound { .. }) {
                 missed(&bot, &message);
             }
-            plan
+            Ok((plan, message, false))
         }
     })
     .await
@@ -221,7 +233,18 @@ pub(super) async fn answer(
             });
         }
         Plan::NotFound { .. } => {
-            let fallback = bot.assistant.fallback(category).to_string();
+            let fallback = if category == Category::Cs && !again {
+                let pending = Pending {
+                    question: message,
+                    choices: Vec::new(),
+                };
+                state
+                    .sessions
+                    .ask(&caller, &session_id, pending, Instant::now());
+                assistant::ASK_DETAIL.to_string()
+            } else {
+                bot.assistant.fallback(category).to_string()
+            };
             let _ = send.send(Piece::Token(fallback.clone()));
             let _ = send.send(Piece::Done {
                 answer: fallback,
@@ -240,13 +263,21 @@ pub(super) async fn answer(
     let permit = state.chat_gate.acquire().await?;
     let sessions = state.sessions.clone();
     let session = session_id.clone();
-    let collect = state.settings.unanswered_enabled && category == Category::Cs;
+    let collect = state.settings.unanswered_enabled && category == Category::Cs && !again;
+    let offered = assistant::choices(&sources);
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let mut text = String::new();
+        let mut sent = 0;
         let result = bot.generator.generate(&messages, &mut |part| {
             text.push_str(part);
-            send.send(Piece::Token(part.to_string())).is_ok()
+            let safe = assistant::shown(&text);
+            if safe <= sent {
+                return !send.is_closed();
+            }
+            let piece = text[sent..safe].to_string();
+            sent = safe;
+            send.send(Piece::Token(piece)).is_ok()
         });
         if send.is_closed() {
             return;
@@ -256,6 +287,8 @@ pub(super) async fn answer(
             let _ = send.send(Piece::Failed);
             return;
         }
+        let said = text[..sent].chars().any(char::is_alphanumeric);
+        let held = text[sent..].to_string();
         let text = text.trim();
         let found = !text.is_empty() && !bot.assistant.declined(category, text);
         let answer = if found {
@@ -264,13 +297,27 @@ pub(super) async fn answer(
                 answer: text.to_string(),
             };
             sessions.remember(&caller, &session, turn, Instant::now());
+            if !held.is_empty() {
+                let _ = send.send(Piece::Token(held));
+            }
             text.to_string()
         } else {
             if collect {
                 missed(&bot, &message);
             }
-            let fallback = bot.assistant.fallback(category).to_string();
-            if text.is_empty() {
+            let fallback = if category == Category::Cs && !again {
+                let titles: Vec<&str> = offered.iter().map(|c| c.title.as_str()).collect();
+                let text = assistant::clarification(&titles);
+                let pending = Pending {
+                    question: message,
+                    choices: offered,
+                };
+                sessions.ask(&caller, &session, pending, Instant::now());
+                text
+            } else {
+                bot.assistant.fallback(category).to_string()
+            };
+            if !said {
                 let _ = send.send(Piece::Token(fallback.clone()));
             }
             fallback

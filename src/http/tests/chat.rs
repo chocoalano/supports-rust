@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::rag::assistant::tests::{FALLBACK, assistant};
-use crate::rag::assistant::{Generator, Message};
+use crate::rag::assistant::{ASK_DETAIL, clarification};
+use crate::rag::assistant::{Completion, CompletionOptions, Generator, Message};
 
 #[derive(Default)]
 pub(super) struct Model {
@@ -19,6 +20,27 @@ pub(super) struct Model {
 }
 
 impl Generator for Model {
+    fn model(&self) -> String {
+        "model-uji".into()
+    }
+
+    fn complete(
+        &self,
+        messages: &[Message],
+        _options: &CompletionOptions,
+        _alive: &mut dyn FnMut() -> bool,
+    ) -> Result<Completion, String> {
+        self.seen.lock().unwrap().push(messages.to_vec());
+        if self.fail.load(Ordering::SeqCst) {
+            return Err("model rusak".into());
+        }
+        Ok(Completion {
+            text: self.reply.lock().unwrap().concat(),
+            prompt_tokens: 7,
+            completion_tokens: 2,
+        })
+    }
+
     fn structured(
         &self,
         messages: &[Message],
@@ -345,12 +367,12 @@ async fn a_question_covered_by_the_knowledge_base_is_answered_with_its_sources()
 }
 
 #[tokio::test]
-async fn an_uncovered_question_gets_the_fallback_without_calling_the_model() {
+async fn an_uncovered_question_is_asked_back_without_calling_the_model() {
     let c = chat(&[]);
     with_documents(&c).await;
     let (status, body) = call(&c.s, ask("Siapa presiden Prancis?")).await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["answer"], FALLBACK);
+    assert_eq!(body["answer"], ASK_DETAIL);
     assert_eq!(body["found"], false);
     assert_eq!(body["sources"], json!([]));
     assert!(c.model.seen.lock().unwrap().is_empty());
@@ -362,17 +384,128 @@ async fn a_model_that_does_not_know_or_says_nothing_counts_as_not_found() {
     with_documents(&c).await;
     for reply in [
         vec!["Maaf, informasinya belum tersedia.".to_string()],
+        vec!["TIDAK".to_string(), "_ADA".to_string()],
+        vec!["Berdasarkan itu, TIDAK_ADA".to_string()],
         vec![],
     ] {
         *c.model.reply.lock().unwrap() = reply;
         let (status, body) = call(&c.s, ask("Bisa kirim ke Mars?")).await;
         assert_eq!(status, 200, "{body}");
-        assert_eq!(body["answer"], FALLBACK);
+        assert_eq!(body["answer"], clarification(&["Pengiriman"]));
         assert_eq!(
             (&body["found"], &body["sources"]),
             (&json!(false), &json!([]))
         );
     }
+}
+
+/// Dua panduan yang sama-sama mirip dengan pertanyaan tentang kirim.
+async fn with_two_guides(c: &Chat) {
+    with_documents(c).await;
+    let (status, body) = call(
+        &c.s,
+        files(&[Part::File(
+            "files",
+            "ongkir.md",
+            "text/markdown",
+            "# Ongkos kirim\n\nOngkos kirim Rp10.000.".as_bytes(),
+        )]),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+}
+
+async fn say(c: &Chat, message: &str, reply: &str) -> Value {
+    *c.model.reply.lock().unwrap() = vec![reply.to_string()];
+    let request = post("chat", json!({"message": message, "session_id": "s-1"}));
+    let (status, body) = call(&c.s, request).await;
+    assert_eq!(status, 200, "{body}");
+    body
+}
+
+/// Judul pilihan menurut urutan yang ditawarkan.
+fn offered(body: &Value) -> Vec<String> {
+    let answer = body["answer"].as_str().unwrap();
+    let titles: Vec<&str> = answer
+        .lines()
+        .filter_map(|l| l.split_once(". "))
+        .filter(|(letter, _)| letter.len() == 1)
+        .map(|(_, title)| title)
+        .collect();
+    let titles = &titles[..titles.len() - 1];
+    assert_eq!(body["answer"], clarification(titles));
+    titles.iter().map(|t| t.to_string()).collect()
+}
+
+#[tokio::test]
+async fn a_chosen_option_is_answered_from_that_guide() {
+    let c = chat(&[]);
+    with_two_guides(&c).await;
+    let asked = say(&c, "Kirim ke Mars?", "TIDAK_ADA").await;
+    assert_eq!(
+        (&asked["found"], &asked["sources"]),
+        (&json!(false), &json!([]))
+    );
+    let titles = offered(&asked);
+    assert_eq!(titles.len(), 2, "{titles:?}");
+
+    let body = say(&c, "b.", "Ini jawabannya.").await;
+    assert_eq!(body["answer"], "Ini jawabannya.");
+    assert_eq!(body["found"], true);
+    assert_eq!(body["sources"].as_array().unwrap().len(), 1);
+    assert_eq!(body["sources"][0]["title"], titles[1]);
+    let seen = c.model.seen.lock().unwrap();
+    let last = &seen.last().unwrap().last().unwrap().content;
+    assert!(
+        last.ends_with(&format!("Kirim ke Mars? ({})", titles[1])),
+        "{last}"
+    );
+}
+
+#[tokio::test]
+async fn none_of_the_options_ends_with_the_fallback() {
+    let c = chat(&[]);
+    with_two_guides(&c).await;
+    say(&c, "Kirim ke Mars?", "TIDAK_ADA").await;
+    let body = say(&c, "C", "tidak dipakai").await;
+    assert_eq!(body["answer"], FALLBACK);
+    assert_eq!(body["found"], false);
+    assert_eq!(c.model.seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn it_asks_only_once() {
+    let c = chat(&[]);
+    with_two_guides(&c).await;
+    say(&c, "Kirim ke Mars?", "TIDAK_ADA").await;
+    let body = say(&c, "1", "TIDAK_ADA").await;
+    assert_eq!(body["answer"], FALLBACK);
+
+    // Tidak ada panduan yang mirip: diminta menjelaskan, sekali saja.
+    let body = say(&c, "Siapa presiden Prancis sekarang?", "").await;
+    assert_eq!(body["answer"], ASK_DETAIL);
+    let body = say(&c, "yang di Eropa", "").await;
+    assert_eq!(body["answer"], FALLBACK);
+
+    // Yang dicatat untuk admin hanya pertanyaan asalnya.
+    let request = Request::get("/api/v1/trainer/unanswered")
+        .header("X-API-Key", "k1")
+        .body(Body::empty())
+        .unwrap();
+    let (_, missed) = call(&c.s, request).await;
+    assert_eq!(missed["total"], 2, "{missed}");
+}
+
+#[tokio::test]
+async fn an_explanation_after_being_asked_back_is_answered() {
+    let c = chat(&[]);
+    with_documents(&c).await;
+    assert_eq!(say(&c, "Gimana ini?", "").await["answer"], ASK_DETAIL);
+    let body = say(&c, "kirim ke Bali", "Bisa, 3 hari.").await;
+    assert_eq!(
+        (&body["answer"], &body["found"]),
+        (&json!("Bisa, 3 hari."), &json!(true))
+    );
 }
 
 #[tokio::test]
@@ -469,7 +602,44 @@ async fn an_answer_can_be_streamed() {
     )
     .await;
     assert_eq!(names(&events), ["meta", "token", "done"]);
-    assert_eq!(events[2].1, json!({"answer": FALLBACK, "found": false}));
+    assert_eq!(events[2].1, json!({"answer": ASK_DETAIL, "found": false}));
+}
+
+#[tokio::test]
+async fn the_marker_for_an_unknown_answer_never_reaches_a_streaming_client() {
+    let c = chat(&[]);
+    with_documents(&c).await;
+    let ask_streamed = |reply: &[&str]| {
+        *c.model.reply.lock().unwrap() = reply.iter().map(|p| p.to_string()).collect();
+        post(
+            "chat",
+            json!({"message": "Bisa kirim ke Bali?", "stream": true}),
+        )
+    };
+    let shown = |events: &[(String, Value)]| -> String {
+        events
+            .iter()
+            .filter_map(|(_, data)| data["text"].as_str())
+            .collect()
+    };
+    let asked_back = clarification(&["Pengiriman"]);
+    let missed = json!({"answer": asked_back, "found": false});
+
+    let request = ask_streamed(&["TIDAK", "_", "ADA"]);
+    let (_, reply) = events(&c, request).await;
+    assert_eq!(shown(&reply), asked_back);
+    assert_eq!(reply.last().unwrap().1, missed);
+
+    let request = ask_streamed(&["Berdasarkan itu, ", "TIDAK_ADA"]);
+    let (_, reply) = events(&c, request).await;
+    assert_eq!(shown(&reply), "Berdasarkan itu, ");
+    assert_eq!(reply.last().unwrap().1, missed);
+
+    // Awal yang mirip penanda hanya ditahan sebentar, tidak hilang.
+    let request = ask_streamed(&["Stok TID", "AK habis, kirim t", "idak"]);
+    let (_, reply) = events(&c, request).await;
+    assert_eq!(shown(&reply), "Stok TIDAK habis, kirim tidak");
+    assert_eq!(reply.last().unwrap().1["found"], true);
 }
 
 #[tokio::test]

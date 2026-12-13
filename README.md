@@ -12,7 +12,145 @@ Transkripsi menerima **WAV** saja. Kontrak STT mengikuti layanan lama; perbedaan
 
 Panduan operator (ikut di dalam paket): [packaging/BACA-DULU.md](packaging/BACA-DULU.md).
 
-## Memakai
+## Menjalankan dari kode sumber
+
+Cara cepat (macOS dan Linux), setelah alat di [langkah 1](#1-siapkan-alat) terpasang:
+
+```bash
+sh scripts/jalankan.sh doctor   # periksa kelengkapan
+sh scripts/jalankan.sh          # jalankan; Ctrl+C untuk berhenti
+```
+
+[scripts/jalankan.sh](scripts/jalankan.sh) mengerjakan langkah 2 sampai 4: mengunduh yang belum
+ada, membuat `esas.env` dengan API key acak bila belum ada (hanya bisa diakses dari komputer
+ini), membangun, lalu menjalankan. Langkah di bawah menjelaskan hal yang sama satu per satu.
+
+Perintah di bawah untuk **Mac Apple Silicon** dan dijalankan dari folder `supports-rust`.
+Untuk sistem lain lihat [tabel jalur](#sistem-lain). Bila hanya ingin memakai aplikasinya tanpa
+membangun sendiri, lompat ke [Memakai installer](#memakai-installer).
+
+### 1. Siapkan alat
+
+- Rust lewat `rustup` (versinya otomatis mengikuti `rust-toolchain.toml`)
+- Xcode Command Line Tools (`xcode-select --install`) untuk compiler C/C++ dan libclang
+- CMake (`brew install cmake`)
+- Python 3.10+. `python3` bawaan macOS masih 3.9, jadi pakai misalnya `python3.12`
+- RAM bebas sekitar 6 GB bila chatbot dipakai, 2 GB tanpa chatbot
+
+### 2. Unduh dan bangun (cukup sekali)
+
+```bash
+python3.12 scripts/fetch_assets.py runtime   # ONNX Runtime dan llama.cpp -> vendor/
+python3.12 scripts/fetch_assets.py models    # Whisper, Silero, e5, Qwen 4B, Supertonic -> models/ (~3,5 GB)
+cargo build --release --locked
+```
+
+Ulangi `cargo build` setiap kali kode berubah.
+
+Di Windows, set dulu `CMAKE_C_FLAGS_RELEASE` dan `CMAKE_CXX_FLAGS_RELEASE` seperti langkah
+"Optimasi whisper.cpp" di [ci.yml](.github/workflows/ci.yml); tanpa itu whisper.cpp
+dikompilasi tanpa optimasi.
+
+### 3. Buat berkas konfigurasi (cukup sekali)
+
+```bash
+D="$HOME/Library/Application Support/ESAS Supports"
+mkdir -p "$D"
+[ -f "$D/esas.env" ] || cp packaging/esas.env.example "$D/esas.env"
+openssl rand -hex 32     # bahan API key
+```
+
+Buka `esas.env` itu, lalu isi dua baris ini (berkas yang sudah ada tidak ditimpa):
+
+```ini
+FSA_API_KEYS=dev:<hasil openssl>
+FSA_LISTEN_ADDR=127.0.0.1:8002
+```
+
+Formatnya `label:key`. Yang dikirim klien di header `X-API-Key` hanya bagian setelah titik dua.
+Bawaan `0.0.0.0:8002` membuka layanan ke seluruh jaringan lewat HTTP tanpa enkripsi.
+
+### 4. Jalankan
+
+```bash
+R="$PWD"
+D="$HOME/Library/Application Support/ESAS Supports"
+export FSA_MODEL_DIR="$R/models"
+export FSA_ORT_LIBRARY="$R/vendor/onnxruntime/aarch64-apple-darwin/lib/libonnxruntime.dylib"
+export FSA_LLM_SERVER="$R/vendor/llama/aarch64-apple-darwin/llama-server"
+export FSA_KB_DIR="$D/kb"      # basis pengetahuan; cadangkan folder ini
+export FSA_CHAT_GPU=true       # model bahasa memakai GPU (Metal)
+export FSA_CHAT_THREADS=4      # sebanyak inti performa (Apple M2)
+cargo run --release --locked -- --config "$D/esas.env" serve
+```
+
+Layanan berjalan di terminal itu; hentikan dengan `Ctrl+C`. Setelah komputer dinyalakan ulang,
+jalankan lagi.
+
+Sebelum `serve`, kelengkapan bisa diperiksa dengan mengganti kata `serve` menjadi `doctor`.
+Hasil akhirnya harus `SIAP`.
+
+Jangan hilangkan `FSA_CHAT_GPU` di Apple Silicon: di Mac M2 8 GB, jawaban chatbot dengan GPU
+sekitar 5-10 detik, sedangkan dengan CPU saja bisa beberapa menit. Pertanyaan pertama lebih lama
+karena model baru dimuat.
+
+### 5. Cek bahwa sudah jalan
+
+Buka Swagger di <http://127.0.0.1:8002/docs/>, atau dari terminal lain:
+
+```bash
+KEY=<bagian setelah "dev:">
+curl -H "X-API-Key: $KEY" http://127.0.0.1:8002/api/v1/health
+curl -H "X-API-Key: $KEY" http://127.0.0.1:8002/api/v1/speech/ready
+curl -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+     -d '{"message":"Bagaimana cara mengajukan cuti?"}' \
+     http://127.0.0.1:8002/api/v1/chat
+```
+
+Chatbot hanya menjawab dari dokumen yang sudah diunggah. Pada pemasangan baru, unggah dulu
+berkas `.md`/`.txt` (ulangi `-F` untuk beberapa berkas):
+
+```bash
+curl -H "X-API-Key: $KEY" -F files=@panduan.md http://127.0.0.1:8002/api/v1/kb/ingest
+```
+
+### 6. Hubungkan ke tenancy-app
+
+Isi di `tenancy-app/.env`, lalu jalankan `php artisan config:clear`:
+
+```ini
+ESAS_AI_SERVICE=esas_supports
+ESAS_SUPPORTS_URL=http://127.0.0.1:8002
+ESAS_SUPPORTS_KEY=<bagian setelah "dev:">
+```
+
+Fitur suara memakai `SPEECH_API_URL` dan `SPEECH_API_KEY`; isi dengan nilai yang sama.
+
+### Bila gagal
+
+| Gejala | Penyebab dan tindakan |
+|---|---|
+| `Address already in use` | Sudah ada layanan di port 8002. Cari dengan `lsof -nP -iTCP:8002 -sTCP:LISTEN`, lalu `kill <PID>` |
+| Semua permintaan dijawab `503` | `FSA_API_KEYS` kosong |
+| `401` | Key di header salah, atau ikut menyertakan `dev:` |
+| Chat `503 chat_unavailable` | Lihat `details.reason` di jawabannya, lalu jalankan `doctor` (biasanya model atau `llama-server` tidak ditemukan) |
+| Chat selalu menjawab "informasi tersebut belum tersedia" | Dokumen belum diunggah, atau `FSA_KB_DIR` menunjuk folder lain |
+| Jawaban sangat lambat | `FSA_CHAT_GPU` belum `true`, atau RAM penuh sehingga memakai swap |
+
+### Sistem lain
+
+Ganti dua jalur pada langkah 4 sesuai sistem (`rustc -vV` menampilkan nama host):
+
+| Host | `FSA_ORT_LIBRARY` (di bawah `vendor/onnxruntime/`) | `FSA_LLM_SERVER` (di bawah `vendor/llama/`) |
+|---|---|---|
+| `aarch64-apple-darwin` | `aarch64-apple-darwin/lib/libonnxruntime.dylib` | `aarch64-apple-darwin/llama-server` |
+| `x86_64-apple-darwin` | `x86_64-apple-darwin/lib/libonnxruntime.dylib` | `x86_64-apple-darwin/llama-server` |
+| `x86_64-unknown-linux-gnu` | `x86_64-unknown-linux-gnu/lib/libonnxruntime.so` | `x86_64-unknown-linux-gnu/llama-server` |
+| `x86_64-pc-windows-msvc` | `x86_64-pc-windows-msvc/onnxruntime.dll` | `x86_64-pc-windows-msvc/llama-server.exe` |
+
+Di luar Apple Silicon, buang `FSA_CHAT_GPU` dan `FSA_CHAT_THREADS`.
+
+## Memakai installer
 
 Pasang installer dari halaman Releases (`.exe`, `.dmg`, atau `.deb`), buka **ESAS Supports**,
 tekan **Start** dan masukkan password, lalu **Buka Swagger** (`http://127.0.0.1:8002/docs/`).
@@ -27,11 +165,14 @@ Model sudah termasuk, API key dibuat otomatis (tab **Akses**).
 Tanpa layar (server): `esas-panel start | stop | restart | status`. Di Linux, jalankan
 `loginctl enable-linger <pengguna>` agar layanan tetap hidup tanpa sesi login.
 
+## Fitur
+
 ### Chatbot dan basis pengetahuan
 
 Tab **Pengetahuan** mengunggah banyak berkas `.md`/`.txt` sekaligus, menampilkan daftar, dan
 menghapus dokumen. API-nya: `POST /api/v1/kb/ingest`, `GET /api/v1/kb/list`,
-`DELETE /api/v1/kb/{id}`, `POST /api/v1/chat`. Cara pakai dan batasnya ada di
+`DELETE /api/v1/kb/{id}`, `POST /api/v1/chat`. Aplikasi yang memegang datanya sendiri memakai
+`POST /api/v1/llm/complete` dan `POST /api/v1/embeddings` (lihat [API_REFERENCE.md](API_REFERENCE.md)). Cara pakai dan batasnya ada di
 [packaging/BACA-DULU.md](packaging/BACA-DULU.md#chatbot-customer-service).
 
 ### Suara dan pelatih
@@ -92,32 +233,6 @@ ulang. Jangan menulis password-nya di berkas mana pun dalam repositori ini.
 Batasnya: ini kunci pada jendela dan perintah `esas-panel`, bukan pengaman sistem operasi.
 Administrator (di macOS/Linux: pemilik akun) tetap bisa menghentikan layanan lewat pengelola
 layanan, dan menghapus aplikasi tidak meminta password.
-
-## Membangun
-
-Butuh: Rust (dikunci di `rust-toolchain.toml`), CMake, compiler C/C++, libclang, Python 3.10+.
-Di macOS, `python3` bawaan masih 3.9; ganti `python3` di bawah dengan misalnya `python3.12`.
-
-```bash
-python3 scripts/fetch_assets.py runtime     # ONNX Runtime dan llama.cpp sesuai host -> vendor/
-python3 scripts/fetch_assets.py models      # Whisper, Silero, e5, Qwen, Supertonic -> models/ (~3,5 GB)
-cargo build --release --locked
-```
-
-Di Windows, set dulu `CMAKE_C_FLAGS_RELEASE` dan `CMAKE_CXX_FLAGS_RELEASE` seperti langkah
-"Optimasi whisper.cpp" di [ci.yml](.github/workflows/ci.yml); tanpa itu whisper.cpp
-dikompilasi tanpa optimasi.
-
-Menjalankan dari folder sumber (runtime dan model ada di luar folder binary):
-
-```bash
-FSA_API_KEYS=dev:rahasia \
-FSA_MODEL_DIR="$PWD/models" \
-FSA_ORT_LIBRARY="$PWD/vendor/onnxruntime/aarch64-apple-darwin/lib/libonnxruntime.dylib" \
-FSA_LLM_SERVER="$PWD/vendor/llama/aarch64-apple-darwin/llama-server" \
-FSA_KB_DIR="$PWD/target/kb" \
-cargo run --release -- serve
-```
 
 ## Menguji
 
