@@ -4,6 +4,13 @@ Transkripsi suara, text-to-speech, chatbot customer service, pelatih karyawan, k
 dan OCR lokal (CPU) dengan jendela kontrol, grafik pemakaian CPU/RAM, dan dokumentasi Swagger.
 Start, Stop, dan Restart dilindungi password (minta ke admin).
 
+## Yang baru di 0.3.1
+
+- **API LLM:** `POST /llm/complete` dan `POST /embeddings` untuk dipakai aplikasi ESAS (tenancy-app).
+- Asisten dan sesi chat diperluas (`src/rag`), dengan tes tambahan.
+- Skrip `scripts/jalankan.sh` untuk menjalankan ESAS Supports dari terminal.
+- `API_REFERENCE.md` dilengkapi.
+
 ## Yang baru di 0.3.0
 
 - **Kemiripan wajah:** `POST /api/v1/face/verify-image` (mati sampai modelnya dipasang).
