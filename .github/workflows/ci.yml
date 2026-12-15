@@ -200,7 +200,7 @@ jobs:
         shell: pwsh
         run: |
           $setup = (Get-ChildItem dist\*-setup.exe).FullName
-          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log'
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SKIPMODELS=1','/LOG=install.log'
           if ($p.ExitCode -ne 0) { Write-Output "::error title=Installer gagal::exit $($p.ExitCode)"; exit 1 }
           $app = "$env:ProgramFiles\ESAS Supports"
           netsh advfirewall firewall show rule name="ESAS Supports" | Out-Null

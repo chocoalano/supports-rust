@@ -4,6 +4,20 @@ Transkripsi suara, text-to-speech, chatbot customer service, pelatih karyawan, k
 dan OCR lokal (CPU) dengan jendela kontrol, grafik pemakaian CPU/RAM, dan dokumentasi Swagger.
 Start, Stop, dan Restart dilindungi password (minta ke admin).
 
+## Belum dirilis
+
+- **Installer Windows mengunduh semua model yang dibutuhkan** (model bahasa 4b dan model wajah),
+  memeriksa SHA-256-nya, dan menolak lanjut memasang bila gagal. `/SKIPMODELS=1` untuk mesin tanpa
+  internet. Pernyataan lisensi model wajah tetap keputusan operator, tetapi tidak perlu lagi
+  mengedit `esas.env`: kotak centang di wizard installer, tab **Wajah** di jendela kontrol
+  (unduh model, centang, password), atau `esas-supports face status|download|accept`.
+- **Windows pulih sendiri:** layanan dinyalakan lagi oleh Windows bila mati, menunggu port atau
+  alamat yang belum siap saat boot, dan mencegah komputer tidur selama hidup. Firewall dibuka
+  untuk jaringan privat pada semua profil (sebelumnya hanya Private dan Domain, sehingga
+  jaringan yang berubah menjadi Public memutus akses). Log mencatat alamat server dan
+  memperingatkan bila IP berubah; `doctor` memperingatkan `FSA_LISTEN_ADDR` loopback.
+  Lihat "Pemulihan otomatis" di `BACA-DULU.md`.
+
 ## Yang baru di 0.3.1
 
 - **API LLM:** `POST /llm/complete` dan `POST /embeddings` untuk dipakai aplikasi ESAS (tenancy-app).

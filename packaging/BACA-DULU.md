@@ -57,17 +57,51 @@ buka `http://<IP-komputer-server>:8002/docs/`; API key tetap wajib. IP server di
 
 - **Lalu lintasnya HTTP tanpa enkripsi**, termasuk API key. Pakai hanya di jaringan tepercaya;
   jangan meneruskan port ini ke internet tanpa TLS/reverse proxy.
-- Windows: installer membuka firewall untuk jaringan **Private** dan **Domain**. Bila jaringan
-  server berstatus **Public**, ubah menjadi Private di Settings > Network.
+- Windows: installer membuka port untuk komputer di jaringan privat (10.x, 172.16-31.x,
+  192.168.x) pada **semua profil jaringan**, jadi tetap terbuka walau Windows menandai jaringan
+  sebagai Public sesudah restart. Aturannya bernama "ESAS Supports" dan dipulihkan setiap kali
+  Start ditekan di jendela kontrol. Alamat di luar rentang itu ditolak; ubah aturannya sendiri
+  (`wf.msc`) bila server aplikasi ada di luar rentang tersebut.
 - Linux dengan `ufw` aktif: `sudo ufw allow from <subnet> to any port 8002 proto tcp`.
 - macOS dengan firewall aktif: izinkan `esas-supports` saat diminta.
 - Pemasangan yang diperbarui memakai `esas.env` lama. Bila isinya masih `127.0.0.1:8002`,
   ganti menjadi `0.0.0.0:8002` lalu Restart.
 - Hanya komputer ini: isi `FSA_LISTEN_ADDR=127.0.0.1:8002`.
 
+## Pemulihan otomatis (Windows)
+
+Layanan dipasang agar naik sendiri tanpa ditunggui:
+
+- **Restart Windows (Windows Update, mati listrik):** layanan menyala lagi saat boot, asalkan
+  pernah ditekan **Start** (Stop mengembalikannya ke manual).
+- **Mati sendiri:** Windows menyalakannya lagi setelah 5 detik, 5 detik, lalu tiap 30 detik.
+  Penghitung kegagalan di-reset sehari sekali.
+- **Port atau alamat belum siap saat boot:** layanan menunggu sampai 60 detik sebelum menyerah
+  (lalu Windows menyalakannya lagi), bukan langsung berhenti.
+- **Komputer tidur:** selama layanan hidup, Windows tidak masuk sleep atau hibernate karena
+  komputer diam. Menutup layar laptop atau Sleep manual tetap menidurkan.
+- **IP berubah (DHCP):** setiap menyala, log mencatat alamat yang dipakai komputer lain
+  (`komputer lain menghubungi layanan di http://...`). Bila berbeda dari penyalaan sebelumnya,
+  log memberi peringatan `alamat server berubah`. Perbaikan tetap manual: beri komputer ini IP
+  tetap (DHCP reservation di router atau IP statis), karena aplikasi yang memanggil perlu alamat
+  yang tidak berubah.
+- `FSA_LISTEN_ADDR=127.0.0.1:...` membuat layanan tidak bisa dicapai komputer lain. Log dan
+  `esas-supports doctor` memperingatkannya.
+
+Restart paksa oleh Windows Update tidak bisa dicegah aplikasi; atur Active Hours atau kebijakan
+"No auto-restart with logged on users" bila restart saat jam kerja mengganggu.
+
 ## Model bahasa chatbot (dipasang terpisah)
 
-Installer dan arsip rilis tidak membawa model bahasa (Qwen3.5-4B, 2,74 GB). Transkripsi, suara,
+**Installer Windows mengunduhnya sendiri**: sebelum memasang, wizard mengunduh model bahasa
+(Qwen3.5-4B, 2,74 GB) dan model wajah, memeriksa SHA-256-nya, dan tidak lanjut memasang bila
+ada yang gagal (internet putus: periksa koneksi, lalu tekan Install lagi). Pemasangan tanpa
+layar (`/VERYSILENT`) ikut mengunduh dan dibatalkan (kode keluar 8) bila gagal. Untuk mesin tanpa
+internet, tambahkan `/SKIPMODELS=1`, lalu pasang modelnya dengan skrip di bawah. Ruang kosong yang
+dibutuhkan sekitar 6 GB (unduhan singgah di folder sementara sebelum disalin). Pembaruan tidak
+mengunduh ulang berkas yang sudah sah.
+
+Arsip rilis dan installer macOS/Linux tidak membawa model bahasa (Qwen3.5-4B, 2,74 GB). Transkripsi, suara,
 dan fitur lain jalan tanpanya; chatbot dan pelatih menjawab `503 chat_unavailable` dengan
 `details.reason` `model_not_provisioned` sampai model dipasang. Pasang sekali, butuh internet
 hanya saat itu:
@@ -229,15 +263,39 @@ disimpan.
 Rute ini **hanya mengukur kemiripan**. Ia tidak menyatakan bahwa orangnya hadir: foto dari layar
 atau kertas bisa lolos. Pemanggil yang butuh bukti kehadiran harus memeriksanya dengan cara lain.
 
-Model wajah (YuNet dan SFace, sekitar 39 MB) **tidak ikut installer**, karena syarat penggunaan
-data latihnya belum terverifikasi untuk pemakaian komersial. Operator memasangnya sendiri:
+Model wajah (YuNet dan SFace, sekitar 39 MB) tidak dibundel di dalam installer, karena syarat
+penggunaan data latihnya belum terverifikasi untuk pemakaian komersial. Karena itu layanan baru
+mau memakainya setelah dua hal beres: **modelnya terpasang** dan **operator menyatakan sudah
+menimbang risiko lisensinya**. Pernyataan itu keputusan operator; aplikasi tidak pernah
+mengisinya sendiri.
 
-1. Unduh model (SHA-256 diperiksa): `python3 scripts/fetch_assets.py face-models --out <folder>/models/face`.
-   Bawaannya layanan mencari di `models/face` di folder paket; ubah dengan `FSA_FACE_MODEL_DIR`.
-2. Setelah menimbang risiko lisensinya, isi di `esas.env`:
-   `FSA_FACE_MODEL_LICENSE_ACK=yunet-2023mar+sface-2021dec:training-data-terms-unverified-i-accept-the-risk`
-3. Mulai ulang layanan. `esas-supports doctor` melaporkan baris "kemiripan wajah"; baris itu
-   tidak memengaruhi status SIAP.
+**Cara termudah (semua sistem operasi):** buka jendela kontrol. Selama belum siap, ada tanda
+`•` pada tab **Wajah** dan sebuah pita yang mengantar ke sana. Tab itu berisi tiga langkah:
+
+1. **Model wajah**: tombol *Unduh model* (SHA-256 diperiksa; tanpa password).
+2. **Pernyataan lisensi**: baca penjelasannya, centang, lalu *Aktifkan verifikasi wajah*
+   (meminta password; layanan yang sedang berjalan dimulai ulang agar membacanya).
+3. **Siap dipakai**: tab menampilkan alamat yang dipanggil aplikasi lain.
+
+**Installer Windows** sudah mengerjakan langkah 1 (unduhan model) dan menanyakan langkah 2 di
+wizard (kotak centang "Verifikasi wajah"). Pemasangan tanpa layar: `/FACEACK=1` mencatat
+pernyataan itu. Wizard tidak menanyakannya lagi pada pembaruan bila sudah tercatat.
+
+**Lewat terminal** (pemasangan tanpa jendela, atau skrip):
+
+```
+esas-supports face status      # apa yang masih kurang (--json untuk mesin)
+esas-supports face download    # unduh model, SHA-256 diperiksa, yang sudah sah dilewati
+esas-supports face accept      # catat pernyataan lisensi di esas.env
+```
+
+Perintah-perintah itu memakai `esas.env` di folder program (atau `--config <berkas>`). Setelah
+`face accept`, mulai ulang layanan. Cara manual juga tetap bisa: unduh dengan
+`python3 scripts/fetch_assets.py face-models --out <folder>/models/face`
+(bawaannya layanan mencari di `models/face` di folder paket; ubah dengan `FSA_FACE_MODEL_DIR`),
+lalu isi `FSA_FACE_MODEL_LICENSE_ACK=yunet-2023mar+sface-2021dec:training-data-terms-unverified-i-accept-the-risk`
+di `esas.env`. Menghapus baris itu mencabut pernyataan. `esas-supports doctor` melaporkan baris
+"kemiripan wajah"; baris itu tidak memengaruhi status SIAP.
 
 Selama model atau pernyataan di atas belum ada, rute ini menjawab `503 engine_unavailable` dan
 `details.reason` menyebut yang kurang (`license_ack_missing`, `model_dir_missing`,

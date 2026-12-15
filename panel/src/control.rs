@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::chart::Range;
+use crate::face::FaceSetup;
 use crate::knowledge::{self, Category, Document, Failure};
 use crate::layout::{Layout, Os};
 use crate::service::{self, State, Step};
@@ -33,6 +34,18 @@ pub trait Control: Send + Sync {
     fn documents(&self) -> Result<Vec<Document>, Failure>;
     fn upload(&self, files: &[PathBuf], category: Category) -> Result<usize, Failure>;
     fn delete_document(&self, id: &str) -> Result<(), Failure>;
+    /// Apa yang masih kurang agar verifikasi wajah bisa dipakai.
+    fn face_setup(&self) -> Result<FaceSetup, String> {
+        Err("tidak didukung".into())
+    }
+    /// Mengunduh model wajah (SHA-256 diperiksa oleh layanan).
+    fn face_download(&self) -> Result<(), String> {
+        Err("tidak didukung".into())
+    }
+    /// Mencatat pernyataan lisensi model wajah di konfigurasi; berlaku setelah layanan dimulai ulang.
+    fn face_accept(&self) -> Result<(), String> {
+        Err("tidak didukung".into())
+    }
 }
 
 pub trait Runner: Send + Sync {
@@ -92,7 +105,34 @@ impl<R: Runner> System<R> {
         std::fs::create_dir_all(&layout.kb_dir)
             .map_err(|e| format!("folder basis pengetahuan: {e}"))?;
         self.run_steps(&service::protect_steps(layout))?;
-        self.run_steps(&service::install_steps(layout))
+        self.run_steps(&service::install_steps(layout))?;
+        self.run_steps(&service::firewall_steps(layout))
+    }
+
+    /// Menjalankan `esas-supports face ...`, yang menilai dan mengubah keadaan wajah.
+    fn face_command(&self, tail: &[&str]) -> Result<String, String> {
+        let layout = &self.layout;
+        // Sebelum Start pertama konfigurasinya belum ada, dan perintahnya butuh berkas itu.
+        settings::ensure_config(layout).map_err(|e| format!("konfigurasi: {e}"))?;
+        let mut command = vec![
+            layout.service_exe.to_string_lossy().into_owned(),
+            "--config".into(),
+            layout.config_file.to_string_lossy().into_owned(),
+            "face".into(),
+        ];
+        command.extend(tail.iter().map(|part| part.to_string()));
+        match self.runner.run(&command) {
+            Ok((0, output)) => Ok(output),
+            Ok((code, output)) => {
+                let said = output.trim();
+                Err(if said.is_empty() {
+                    format!("perintah wajah gagal ({code})")
+                } else {
+                    said.lines().last().unwrap_or(said).to_string()
+                })
+            }
+            Err(e) => Err(format!("program layanan tidak bisa dijalankan: {e}")),
+        }
     }
 
     fn state(&self) -> State {
@@ -177,6 +217,9 @@ impl<R: Runner> Control for System<R> {
             }
             std::fs::write(&layout.unit_file, content).map_err(|e| write("berkas unit", e))?;
         }
+        // Start dijalankan dengan hak administrator, jadi sekalian memulihkan aturan firewall yang
+        // hilang atau berubah. Gagal membukanya tidak menahan layanan menyala.
+        let _ = self.run_steps(&service::firewall_steps(layout));
         self.run_steps(&service::start_steps(layout, self.uid))
     }
 
@@ -196,6 +239,18 @@ impl<R: Runner> Control for System<R> {
 
     fn documents(&self) -> Result<Vec<Document>, Failure> {
         knowledge::list(&self.endpoint())
+    }
+
+    fn face_setup(&self) -> Result<FaceSetup, String> {
+        FaceSetup::parse(&self.face_command(&["status", "--json"])?)
+    }
+
+    fn face_download(&self) -> Result<(), String> {
+        self.face_command(&["download"]).map(|_| ())
+    }
+
+    fn face_accept(&self) -> Result<(), String> {
+        self.face_command(&["accept"]).map(|_| ())
     }
 
     fn upload(&self, files: &[PathBuf], category: Category) -> Result<usize, Failure> {
@@ -261,6 +316,9 @@ mod tests {
                 });
             }
             s.commands.push(line.clone());
+            if line.contains(" face status --json") {
+                return Ok((0, "{\"enabled\":true,\"license_accepted\":false,\"models_ready\":true,\"ready\":false,\"model_dir\":\"/m\",\"problems\":[],\"download_bytes\":0}\n".into()));
+            }
             if s.refuse.is_some_and(|what| line.contains(what)) {
                 return Ok((5, "Input/output error".into()));
             }
@@ -311,6 +369,37 @@ mod tests {
                 .starts_with("launchctl bootstrap gui/501 ")
         );
         assert!(layout.log_file.parent().unwrap().is_dir());
+    }
+
+    #[test]
+    fn the_face_setup_is_asked_of_the_service_with_the_panels_own_config() {
+        let (_t, layout, fake) = setup();
+        let system = System::new(layout.clone(), 501, fake.clone());
+        let setup = system.face_setup().unwrap();
+        assert!(setup.models_ready && !setup.license_accepted);
+        system.face_download().unwrap();
+        system.face_accept().unwrap();
+        let said = commands(&fake);
+        let exe = layout.service_exe.display().to_string();
+        let config = layout.config_file.display().to_string();
+        assert_eq!(
+            said,
+            [
+                format!("{exe} --config {config} face status --json"),
+                format!("{exe} --config {config} face download"),
+                format!("{exe} --config {config} face accept"),
+            ]
+        );
+        // Konfigurasi dibuat bila belum ada, supaya perintahnya tidak gagal sebelum Start pertama.
+        assert!(layout.config_file.is_file());
+    }
+
+    #[test]
+    fn a_failing_face_command_reports_its_last_line() {
+        let (_t, layout, fake) = setup();
+        fake.0.lock().unwrap().refuse = Some("face download");
+        let error = System::new(layout, 501, fake).face_download().unwrap_err();
+        assert!(error.contains("Input/output error"), "{error}");
     }
 
     #[test]

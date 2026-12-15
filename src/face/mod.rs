@@ -14,5 +14,6 @@ pub mod models;
 mod onnx;
 pub mod pipeline;
 pub mod scoring;
+pub mod setup;
 #[cfg(test)]
 pub mod testutil;

@@ -5,6 +5,11 @@ use crate::layout::{Layout, Os};
 pub const WINDOWS_SERVICE: &str = "ESASSupports";
 pub const SYSTEMD_UNIT: &str = "esas-supports.service";
 pub const LAUNCHD_LABEL: &str = "com.esas.supports";
+/// Nama aturan firewall; installer menghapusnya saat layanan dicopot.
+pub const FIREWALL_RULE: &str = "ESAS Supports";
+/// Komputer lain hanya boleh menghubungi dari jaringan privat (RFC 1918), apa pun profil
+/// jaringannya. Alamat internet tidak termasuk.
+const FIREWALL_REMOTE: &str = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -114,6 +119,55 @@ pub fn install_steps(layout: &Layout) -> Vec<Step> {
             "description",
             WINDOWS_SERVICE,
             "Transkripsi suara lokal ESAS",
+        ]),
+        // Layanan yang mati sendiri (crash, atau tidak mendapat port saat boot) dinyalakan lagi
+        // oleh Windows: 5 detik, 5 detik, lalu tiap 30 detik. Penghitungnya di-reset sehari
+        // sekali. `failureflag` membuat keluar dengan kode galat juga dihitung kegagalan; Stop
+        // dari jendela kontrol keluar dengan kode 0, jadi tidak dinyalakan lagi.
+        must(&[
+            "sc.exe",
+            "failure",
+            WINDOWS_SERVICE,
+            "reset=",
+            "86400",
+            "actions=",
+            "restart/5000/restart/5000/restart/30000",
+        ]),
+        must(&["sc.exe", "failureflag", WINDOWS_SERVICE, "1"]),
+    ]
+}
+
+/// Windows saja: membuka port layanan untuk komputer lain di jaringan privat, pada profil
+/// jaringan apa pun. Aturan lama (hanya profil Private dan Domain) tidak berlaku lagi ketika
+/// Windows menandai jaringan sebagai Public sesudah restart. Aman dijalankan berulang:
+/// aturan dihapus dulu supaya tidak menggandakan.
+pub fn firewall_steps(layout: &Layout) -> Vec<Step> {
+    if layout.os != Os::Windows {
+        return Vec::new();
+    }
+    let name = format!("name={FIREWALL_RULE}");
+    vec![
+        may(&[
+            "netsh.exe",
+            "advfirewall",
+            "firewall",
+            "delete",
+            "rule",
+            &name,
+        ]),
+        must(&[
+            "netsh.exe",
+            "advfirewall",
+            "firewall",
+            "add",
+            "rule",
+            &name,
+            "dir=in",
+            "action=allow",
+            "protocol=TCP",
+            "profile=any",
+            &format!("remoteip={FIREWALL_REMOTE}"),
+            &format!("program={}", layout.service_exe.display()),
         ]),
     ]
 }
@@ -379,6 +433,56 @@ mod tests {
         assert!(install[0].command.join(" ").contains("start= demand"));
         assert!(!install[1].command.contains(&"start=".to_string()));
         assert!(install_steps(&layout(Os::MacOs)).is_empty());
+    }
+
+    #[test]
+    fn windows_restarts_a_service_that_dies_but_not_one_that_was_stopped() {
+        let install = lines(&install_steps(&layout(Os::Windows)));
+        assert!(
+            install.contains(
+                &"sc.exe failure ESASSupports reset= 86400 actions= restart/5000/restart/5000/restart/30000"
+                    .to_string()
+            ),
+            "{install:?}"
+        );
+        // Tanpa flag ini, keluar dengan kode galat (port belum siap saat boot) tidak dinyalakan lagi.
+        assert!(install.contains(&"sc.exe failureflag ESASSupports 1".to_string()));
+        assert!(
+            !install
+                .iter()
+                .any(|l| l.contains("failure") && l.contains("demand"))
+        );
+    }
+
+    #[test]
+    fn windows_opens_the_port_on_every_network_profile_but_only_to_private_ranges() {
+        let l = layout(Os::Windows);
+        let steps = firewall_steps(&l);
+        assert_eq!(steps.len(), 2);
+        // Aturan lama dihapus dulu; kegagalannya (belum ada) wajar.
+        assert!(steps[0].optional && steps[0].command.contains(&"delete".to_string()));
+        let add = &steps[1];
+        assert!(!add.optional);
+        for want in [
+            "name=ESAS Supports",
+            "dir=in",
+            "action=allow",
+            "protocol=TCP",
+            "profile=any",
+            "remoteip=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16",
+            "program=/opt/a & b/esas-supports",
+        ] {
+            assert!(
+                add.command.contains(&want.to_string()),
+                "{want}: {:?}",
+                add.command
+            );
+        }
+        // Profil Public tidak boleh dikecualikan, dan alamat internet tidak boleh masuk.
+        assert!(!add.command.join(" ").contains("profile=private"));
+        assert!(!add.command.join(" ").contains("remoteip=any"));
+        assert!(firewall_steps(&layout(Os::Linux)).is_empty());
+        assert!(firewall_steps(&layout(Os::MacOs)).is_empty());
     }
 
     #[test]

@@ -4,6 +4,7 @@ use eframe::egui::{
     self, Color32, CornerRadius, FontFamily, FontId, Margin, Stroke, TextStyle, Theme, vec2,
 };
 
+#[derive(Clone, Copy)]
 pub struct Palette {
     pub page: Color32,
     pub surface: Color32,

@@ -5,6 +5,7 @@ pub mod chart;
 pub mod cli;
 pub mod control;
 pub mod dashboard;
+pub mod face;
 pub mod knowledge;
 pub mod layout;
 pub mod library;

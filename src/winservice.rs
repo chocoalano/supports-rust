@@ -20,6 +20,32 @@ static RUNNER: OnceLock<Mutex<Option<Runner>>> = OnceLock::new();
 
 define_windows_service!(ffi_service_main, service_main);
 
+const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+const ES_CONTINUOUS: u32 = 0x8000_0000;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn SetThreadExecutionState(flags: u32) -> u32;
+}
+
+/// Selama layanan hidup, Windows tidak masuk sleep atau hibernate karena komputer diam. Batasnya
+/// berlaku untuk thread yang memintanya, jadi thread khusus ini tetap hidup sampai proses keluar.
+fn keep_awake() {
+    let spawned = std::thread::Builder::new()
+        .name("keep-awake".into())
+        .spawn(|| {
+            // SAFETY: fungsi Win32 tanpa pointer; hanya mengubah keadaan thread ini.
+            unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
+            loop {
+                std::thread::park();
+            }
+        });
+    if let Err(e) = spawned {
+        // Layanan tetap jalan; hanya komputernya yang boleh tidur.
+        eprintln!("pencegah sleep tidak bisa dipasang: {e}");
+    }
+}
+
 /// Hanya berhasil bila proses dinyalakan oleh Service Control Manager.
 pub fn dispatch(runner: Runner) -> Result<(), String> {
     let _ = RUNNER.set(Mutex::new(Some(runner)));
@@ -73,6 +99,7 @@ fn service_main(_arguments: Vec<OsString>) {
         return;
     };
     let _ = handle.set(registered);
+    keep_awake();
     let _ = registered.set_service_status(status(ServiceState::Running, 0));
     let runner = RUNNER
         .get()

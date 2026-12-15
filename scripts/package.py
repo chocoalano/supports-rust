@@ -457,11 +457,66 @@ def installer_payload(folder: Path, panel_folder: Path, target: str, source_mode
     (folder / "sbom.cdx.json").write_text(json.dumps(sbom(packages, native_components(target, packages)), indent=2) + "\n", encoding="utf-8")
 
 
+WINDOWS_GENERATED = ROOT / "packaging" / "windows" / "generated"
+
+
+def windows_downloads(with_llm: bool) -> list[dict]:
+    """Model yang diunduh installer Windows: yang tidak ikut paket (model bahasa bawaan, model wajah).
+
+    `dest` relatif terhadap folder program. Model bahasa pilihan (2b) tidak diunduh paksa;
+    operator memasangnya sendiri dengan `pasang-model-bahasa.ps1`."""
+    items = []
+    llm = next(iter(llm_entries()), None)
+    if llm and not with_llm:
+        items.append({"url": llm["source"], "file": llm["file"], "sha256": llm["sha256"], "size": llm["size"], "dest": "models"})
+    for face in LOCK["face_models"]["files"]:
+        items.append({"url": face["source"], "file": face["file"], "sha256": face["sha256"], "size": face["size"], "dest": "models\\face"})
+    return items
+
+
+def pascal(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def write_windows_downloads(items: list[dict]) -> None:
+    """Tiga berkas sisipan untuk esas.iss, dibuat dari deps/assets.lock.json supaya URL, ukuran, dan
+    SHA-256 tidak bisa melenceng dari yang dipakai layanan."""
+    WINDOWS_GENERATED.mkdir(parents=True, exist_ok=True)
+    # Pernyataan lisensi wajah diambil dari kode layanan, supaya yang ditulis installer persis yang diminta layanan.
+    ack = re.search(r'LICENSE_ACK: &str =\s*"([^"]+)"', (ROOT / "src" / "face" / "models.rs").read_text(encoding="utf-8"))
+    if not ack:
+        sys.exit("LICENSE_ACK tidak ditemukan di src/face/models.rs")
+    (WINDOWS_GENERATED / "models-define.inc").write_text(
+        f"#define ModelBytes {sum(i['size'] for i in items)}\n#define FaceAck \"{ack.group(1)}\"\n", encoding="utf-8")
+    files = [
+        f'Source: "{{tmp}}\\{i["file"]}"; DestDir: "{{app}}\\{i["dest"]}"; Flags: external ignoreversion skipifsourcedoesntexist'
+        for i in items
+    ]
+    (WINDOWS_GENERATED / "models-files.inc").write_text("\n".join(files) + "\n", encoding="utf-8")
+
+    def needed(i: dict) -> str:
+        return f"not ModelValid(Dir + {pascal(chr(92) + i['dest'] + chr(92) + i['file'])}, {pascal(i['sha256'])})"
+
+    add = [f"  if {needed(i)} then\n  begin\n    Page.Add({pascal(i['url'])}, {pascal(i['file'])}, {pascal(i['sha256'])});\n    Result := Result + 1;\n  end;" for i in items]
+    silent = [f"  if {needed(i)} then\n    DownloadTemporaryFile({pascal(i['url'])}, {pascal(i['file'])}, {pascal(i['sha256'])}, nil);" for i in items]
+    code = (
+        "// Dibuat oleh scripts/package.py; jangan diubah tangan.\n"
+        "function AddModelDownloads(Page: TDownloadWizardPage): Integer;\n"
+        "var\n  Dir: String;\nbegin\n  Dir := WizardDirValue;\n  Result := 0;\n"
+        + "\n".join(add) + "\nend;\n\n"
+        "procedure DownloadModelsSilently;\n"
+        "var\n  Dir: String;\nbegin\n  Dir := WizardDirValue;\n"
+        + "\n".join(silent) + "\nend;\n"
+    )
+    (WINDOWS_GENERATED / "models-code.inc").write_text(code, encoding="utf-8")
+
+
 def windows_installer(stage: Path, out: Path, target: str, source_models: Path, vc_redist: Path | None, with_llm: bool) -> Path:
     if not vc_redist or not vc_redist.is_file():
         sys.exit("--vc-redist wajib diisi di Windows (Microsoft Visual C++ Redistributable x64)")
     installed = stage / "app"
     installer_payload(installed, installed, target, source_models, with_llm)
+    write_windows_downloads(windows_downloads(with_llm))
     program_files = Path(os.environ.get("ProgramFiles(x86)", ""))
     compiler = shutil.which("iscc") or str(program_files / "Inno Setup 6" / "ISCC.exe")
     name = f"esas-supports-{version()}-windows-x64-setup"

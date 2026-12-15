@@ -190,9 +190,10 @@ menjawab skor kosinus dan keputusan `match`/`no_match`/`inconclusive`. Kontrakny
 YuNet + SFace lewat ONNX Runtime yang sama dengan VAD dan suara, tanpa OpenCV. Selisih skornya
 dari mesin Go diukur di [docs/evidence/face-score-delta.md](docs/evidence/face-score-delta.md).
 
-Model wajah **tidak ikut installer** dan layanan menolak permintaan wajah sampai operator
-memasangnya dan mengisi `FSA_FACE_MODEL_LICENSE_ACK`: lihat
-[packaging/BACA-DULU.md](packaging/BACA-DULU.md#kemiripan-wajah).
+Model wajah **tidak dibundel di installer** dan layanan menolak permintaan wajah sampai modelnya
+terpasang dan operator mencatat pernyataan lisensi (`FSA_FACE_MODEL_LICENSE_ACK`). Jendela kontrol
+(tab **Wajah**), installer Windows, dan `esas-supports face status|download|accept` mengantar
+operator ke sana: lihat [packaging/BACA-DULU.md](packaging/BACA-DULU.md#kemiripan-wajah).
 
 ```bash
 python3 scripts/fetch_assets.py face-models     # -> models/face (~39 MB, SHA-256 diperiksa)

@@ -2,12 +2,13 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{self, Color32, RichText, vec2};
 
 use crate::control::Control;
 use crate::dashboard;
+use crate::face::{FaceSetup, Next};
 use crate::library::Library;
 use crate::password;
 use crate::settings::Endpoint;
@@ -46,7 +47,12 @@ enum Action {
     Start,
     Stop,
     Restart,
+    /// Mencatat pernyataan lisensi model wajah, lalu memulai ulang layanan bila sedang berjalan.
+    EnableFace,
 }
+
+/// Seberapa sering keadaan wajah ditanyakan ke layanan (sebuah proses terpisah, jadi tidak tiap detik).
+const FACE_REFRESH: Duration = Duration::from_secs(10);
 
 impl Action {
     fn purpose(self) -> &'static str {
@@ -54,6 +60,7 @@ impl Action {
             Action::Start => "untuk menyalakan layanan",
             Action::Stop => "untuk menghentikan layanan",
             Action::Restart => "untuk menyalakan ulang layanan",
+            Action::EnableFace => "untuk mengaktifkan verifikasi wajah",
         }
     }
 }
@@ -75,6 +82,7 @@ struct Prompt {
 enum Tab {
     Overview,
     Knowledge,
+    Face,
     Log,
     Access,
 }
@@ -91,6 +99,13 @@ pub struct Panel {
     prompt: Option<Prompt>,
     action: Option<Receiver<Reply>>,
     updates: Option<Receiver<Snapshot>>,
+    /// Keadaan wajah terakhir; kosong sampai layanan menjawab (atau bila tidak bisa ditanya).
+    face: Option<FaceSetup>,
+    face_poll: Option<Receiver<Result<FaceSetup, String>>>,
+    face_due: Instant,
+    face_job: Option<Receiver<Result<(), String>>>,
+    face_agreed: bool,
+    face_hint_hidden: bool,
 }
 
 impl Panel {
@@ -108,6 +123,12 @@ impl Panel {
             prompt: None,
             action: None,
             updates: None,
+            face: None,
+            face_poll: None,
+            face_due: Instant::now(),
+            face_job: None,
+            face_agreed: false,
+            face_hint_hidden: false,
         }
     }
 
@@ -141,6 +162,10 @@ impl Panel {
                 Action::Start => control.start(),
                 Action::Stop => control.stop(),
                 Action::Restart => control.restart(),
+                Action::EnableFace => control.face_accept().and_then(|()| match control.status() {
+                    Status::Starting | Status::Ready | Status::Problem(_) => control.restart(),
+                    Status::Stopped | Status::NotInstalled => Ok(()),
+                }),
             };
             let seen = Box::new(Snapshot::take(control.as_ref()));
             let _ = send.send(Reply::Done(result, seen));
@@ -168,13 +193,69 @@ impl Panel {
                     self.error = result.err();
                     self.seen = *seen;
                     self.action = None;
+                    self.face_due = Instant::now();
                 }
             }
         }
+        if let Some(answer) = self.face_poll.as_ref().and_then(|p| p.try_recv().ok()) {
+            self.face_poll = None;
+            // Gagal bertanya (program layanan belum ada, misalnya) bukan alasan menampilkan galat:
+            // tab dan banner wajah saja yang tidak muncul.
+            self.face = answer.ok();
+        }
+        if let Some(result) = self.face_job.as_ref().and_then(|j| j.try_recv().ok()) {
+            self.face_job = None;
+            if let Err(message) = result {
+                self.error = Some(message);
+            }
+            self.face_due = Instant::now();
+        }
+    }
+
+    /// Bertanya ke layanan bila sudah waktunya, di thread lain.
+    fn poll_face(&mut self, ctx: &egui::Context) {
+        if self.face_poll.is_some() || Instant::now() < self.face_due {
+            return;
+        }
+        self.face_due = Instant::now() + FACE_REFRESH;
+        let (send, receive) = channel();
+        let control = self.control.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(control.face_setup());
+            ctx.request_repaint();
+        });
+        self.face_poll = Some(receive);
+    }
+
+    /// Mengunduh model wajah; tidak meminta password karena hanya menambah berkas yang diperiksa SHA-256.
+    fn download_face(&mut self, ctx: &egui::Context) {
+        if self.face_job.is_some() {
+            return;
+        }
+        let (send, receive) = channel();
+        let control = self.control.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(control.face_download());
+            ctx.request_repaint();
+        });
+        self.error = None;
+        self.face_job = Some(receive);
+    }
+
+    fn ask_password(&mut self, action: Action) {
+        self.prompt = Some(Prompt {
+            action,
+            password: String::new(),
+            wrong: false,
+            focus: true,
+        });
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.receive();
+        self.poll_face(ui.ctx());
         let p = theme::palette(ui);
         egui::Panel::top("kepala")
             .frame(
@@ -193,6 +274,7 @@ impl Panel {
                         self.kb
                             .show(ui, &self.control, &self.seen.status, self.seen.now)
                     }
+                    Tab::Face => self.face_tab(ui),
                     Tab::Log => self.log(ui),
                     Tab::Access => self.access(ui),
                 }
@@ -222,13 +304,23 @@ impl Panel {
             });
         });
         ui.add_space(6.0);
+        let face_label = match &self.face {
+            // Tanda pada tab menunjukkan ada yang perlu dikerjakan di sana.
+            Some(face) if face.needs_attention() => "Wajah  •",
+            _ => "Wajah",
+        };
+        let show_face = self.face.is_some();
         ui.horizontal(|ui| {
             for (tab, label) in [
                 (Tab::Overview, "Ringkasan"),
                 (Tab::Knowledge, "Pengetahuan"),
+                (Tab::Face, face_label),
                 (Tab::Log, "Log"),
                 (Tab::Access, "Akses"),
             ] {
+                if tab == Tab::Face && !show_face && self.tab != Tab::Face {
+                    continue;
+                }
                 ui.selectable_value(&mut self.tab, tab, label);
             }
         });
@@ -299,12 +391,7 @@ impl Panel {
             ui.spinner();
         }
         if let Some(action) = chosen {
-            self.prompt = Some(Prompt {
-                action,
-                password: String::new(),
-                wrong: false,
-                focus: true,
-            });
+            self.ask_password(action);
         }
     }
 
@@ -320,12 +407,33 @@ impl Panel {
             Status::Stopped | Status::Ready => None,
         };
         if let Some((colour, text)) = detail {
-            banner(ui, colour, &text, false);
+            banner(ui, colour, &text, &[]);
         }
         if let Some(error) = &self.error
-            && banner(ui, p.critical, error, true)
+            && banner(ui, p.critical, error, &["Tutup"]).is_some()
         {
             self.error = None;
+        }
+        // Jangan biarkan pengguna menebak: bila verifikasi wajah belum bisa dipakai, katakan
+        // langkah berikutnya dan antar ke tempatnya.
+        if let Some(face) = &self.face
+            && face.needs_attention()
+            && !self.face_hint_hidden
+            && self.tab != Tab::Face
+        {
+            let text = match face.next() {
+                Some(Next::Models) => {
+                    "Verifikasi wajah belum bisa dipakai: model wajah belum terpasang."
+                }
+                _ => {
+                    "Verifikasi wajah tinggal satu langkah: pernyataan lisensi model belum dicatat."
+                }
+            };
+            match banner(ui, p.warning, text, &["Siapkan", "Nanti"]) {
+                Some(0) => self.tab = Tab::Face,
+                Some(_) => self.face_hint_hidden = true,
+                None => {}
+            }
         }
     }
 
@@ -388,6 +496,134 @@ impl Panel {
             prompt.wrong = false;
             self.run(ctx, action, password);
         }
+    }
+
+    fn face_tab(&mut self, ui: &mut egui::Ui) {
+        let p = *theme::palette(ui);
+        let Some(face) = self.face.clone() else {
+            ui.label(RichText::new("Keadaan verifikasi wajah belum bisa dibaca.").weak());
+            return;
+        };
+        let busy = self.action.is_some();
+        let downloading = self.face_job.is_some();
+        let address = format!(
+            "http://{}{}/face/verify-image",
+            self.seen.endpoint.address, self.seen.endpoint.api_prefix
+        );
+        section(ui, "Verifikasi wajah", |ui| {
+            ui.label(
+                "Membandingkan 5 foto rujukan dengan satu foto tangkapan, misalnya untuk absensi. \
+                 Dua langkah berikut cukup dikerjakan sekali.",
+            );
+            if !face.enabled {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        "Fitur ini dimatikan (FSA_FACE_ENABLED=false di esas.env). Hapus baris itu lalu Restart untuk memakainya.",
+                    )
+                    .weak(),
+                );
+            }
+        });
+        if !face.enabled {
+            return;
+        }
+        ui.add_space(8.0);
+
+        step(ui, &p, 1, "Model wajah", face.models_ready, |ui| {
+            if face.models_ready {
+                ui.label(format!("Terpasang di {}.", face.model_dir));
+                return;
+            }
+            ui.label(format!(
+                "Belum terpasang. Unduhannya sekitar {} MB dan diperiksa SHA-256-nya.",
+                face.megabytes().max(1)
+            ));
+            ui.horizontal(|ui| {
+                let button = theme::primary(ui, "Unduh model");
+                if ui.add_enabled(!downloading, button).clicked() {
+                    self.download_face(ui.ctx());
+                }
+                if downloading {
+                    ui.spinner();
+                    ui.label(RichText::new("Mengunduh…").weak());
+                }
+            });
+        });
+
+        step(
+            ui,
+            &p,
+            2,
+            "Pernyataan lisensi",
+            face.license_accepted,
+            |ui| {
+                if face.license_accepted {
+                    ui.label("Sudah dicatat di esas.env.");
+                    return;
+                }
+                ui.label(
+                "Model pengenal wajah (YuNet dan SFace) berlisensi terbuka, tetapi syarat penggunaan \
+                 data yang dipakai untuk melatihnya belum terverifikasi untuk pemakaian komersial. \
+                 Layanan baru mau memakainya setelah Anda menyatakan sudah menimbang risiko ini.",
+            );
+                ui.label(
+                RichText::new(
+                    "Pernyataan dicatat sebagai FSA_FACE_MODEL_LICENSE_ACK di esas.env; hapus baris itu untuk mencabutnya.",
+                )
+                .small()
+                .weak(),
+            );
+                ui.add_space(4.0);
+                ui.checkbox(
+                    &mut self.face_agreed,
+                    "Saya sudah menimbang risiko ini untuk organisasi saya dan menerimanya",
+                );
+                ui.horizontal(|ui| {
+                    let button = theme::primary(ui, "Aktifkan verifikasi wajah");
+                    let enabled = self.face_agreed && !busy;
+                    if ui.add_enabled(enabled, button).clicked() {
+                        self.ask_password(Action::EnableFace);
+                    }
+                    if busy {
+                        ui.spinner();
+                    }
+                });
+                ui.label(
+                    RichText::new(
+                        "Memerlukan password. Layanan dimulai ulang bila sedang berjalan.",
+                    )
+                    .small()
+                    .weak(),
+                );
+            },
+        );
+
+        step(ui, &p, 3, "Siap dipakai", face.ready, |ui| {
+            if !face.ready {
+                ui.label(RichText::new("Menunggu langkah di atas.").weak());
+                return;
+            }
+            ui.label("Verifikasi wajah aktif. Aplikasi lain memanggil:");
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("POST {address}")).monospace());
+                if ui.button("Salin alamat").clicked() {
+                    ui.ctx().copy_text(address.clone());
+                }
+            });
+            ui.label(
+                RichText::new("Sertakan API key (tab Akses) di header X-API-Key.")
+                    .small()
+                    .weak(),
+            );
+            if self.seen.status != Status::Ready {
+                ui.label(
+                    RichText::new("Layanan belum berjalan: tekan Start.")
+                        .small()
+                        .color(p.warning),
+                );
+            }
+        });
     }
 
     fn access(&mut self, ui: &mut egui::Ui) {
@@ -482,9 +718,54 @@ fn section(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) 
     });
 }
 
-/// `true` bila pengguna menutupnya.
-fn banner(ui: &mut egui::Ui, colour: Color32, text: &str, closable: bool) -> bool {
-    let mut closed = false;
+/// Satu langkah bernomor; bulatnya hijau bila sudah selesai.
+fn step(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    number: u8,
+    title: &str,
+    done: bool,
+    content: impl FnOnce(&mut egui::Ui),
+) {
+    theme::card(ui).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_top(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
+            let colour = if done { p.good } else { p.muted };
+            ui.painter().circle_filled(rect.center(), 12.0, colour);
+            if done {
+                // Font bawaan tidak punya tanda centang; digambar sendiri.
+                let c = rect.center();
+                let points = vec![
+                    c + vec2(-6.0, 0.5),
+                    c + vec2(-2.0, 5.0),
+                    c + vec2(6.0, -4.5),
+                ];
+                ui.painter().add(egui::Shape::line(
+                    points,
+                    egui::Stroke::new(2.2, Color32::BLACK),
+                ));
+            } else {
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    number.to_string(),
+                    egui::FontId::proportional(13.0),
+                    Color32::BLACK,
+                );
+            }
+            ui.vertical(|ui| {
+                ui.label(RichText::new(title).strong());
+                content(ui);
+            });
+        });
+    });
+    ui.add_space(6.0);
+}
+
+/// Nomor tombol yang ditekan pengguna, urut dari kiri.
+fn banner(ui: &mut egui::Ui, colour: Color32, text: &str, buttons: &[&str]) -> Option<usize> {
+    let mut pressed = None;
     egui::Frame::new()
         .fill(colour.gamma_multiply(0.12))
         .stroke(egui::Stroke::new(1.0, colour))
@@ -504,14 +785,19 @@ fn banner(ui: &mut egui::Ui, colour: Color32, text: &str, closable: bool) -> boo
                     Color32::BLACK,
                 );
                 ui.label(text);
-                if closable {
+                if !buttons.is_empty() {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        closed = ui.button("Tutup").clicked();
+                        // Disusun dari kanan, jadi dibalik agar urutannya sama dengan yang dibaca.
+                        for (index, label) in buttons.iter().enumerate().rev() {
+                            if ui.button(*label).clicked() {
+                                pressed = Some(index);
+                            }
+                        }
                     });
                 }
             });
         });
-    closed
+    pressed
 }
 
 #[cfg(not(windows))]
@@ -551,6 +837,7 @@ mod tests {
         uploaded: Mutex<Vec<PathBuf>>,
         filed: Mutex<Vec<Category>>,
         listed: Mutex<usize>,
+        face: Mutex<Option<FaceSetup>>,
     }
 
     impl Fake {
@@ -560,6 +847,26 @@ mod tests {
     }
 
     impl Control for Fake {
+        fn face_setup(&self) -> Result<FaceSetup, String> {
+            self.face.lock().unwrap().clone().ok_or("tidak ada".into())
+        }
+        fn face_download(&self) -> Result<(), String> {
+            self.called.lock().unwrap().push("face_download");
+            if let Some(face) = self.face.lock().unwrap().as_mut() {
+                face.models_ready = true;
+                face.download_bytes = 0;
+                face.ready = face.license_accepted;
+            }
+            Ok(())
+        }
+        fn face_accept(&self) -> Result<(), String> {
+            self.called.lock().unwrap().push("face_accept");
+            if let Some(face) = self.face.lock().unwrap().as_mut() {
+                face.license_accepted = true;
+                face.ready = face.models_ready;
+            }
+            Ok(())
+        }
         fn documents(&self) -> Result<Vec<Document>, Failure> {
             *self.listed.lock().unwrap() += 1;
             self.kb()?;
@@ -1169,5 +1476,172 @@ mod tests {
             usage,
             ..Default::default()
         }
+    }
+
+    fn face_state(models: bool, license: bool) -> FaceSetup {
+        FaceSetup {
+            enabled: true,
+            license_accepted: license,
+            models_ready: models,
+            ready: models && license,
+            model_dir: "/p/models/face".into(),
+            download_bytes: if models { 0 } else { 38_928_942 },
+        }
+    }
+
+    fn with_face(status: Status, face: FaceSetup) -> Arc<Fake> {
+        let fake = with(status);
+        *fake.face.lock().unwrap() = Some(face);
+        fake
+    }
+
+    /// Menunggu jawaban layanan tentang wajah (di thread lain).
+    fn learn_face(h: &mut Harness<'_, Panel>) {
+        for _ in 0..400 {
+            h.step();
+            if h.state().face.is_some() && h.state().face_poll.is_none() {
+                h.run_steps(2);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("keadaan wajah tidak diterima");
+    }
+
+    fn settle_face_job(h: &mut Harness<'_, Panel>) {
+        for _ in 0..400 {
+            h.step();
+            if h.state().face_job.is_none() {
+                h.run_steps(2);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("unduhan tidak selesai");
+    }
+
+    #[test]
+    fn a_new_install_is_told_what_to_do_next_on_every_tab() {
+        let mut h = window(with_face(Status::Ready, face_state(false, false)));
+        learn_face(&mut h);
+        h.get_by_label("Verifikasi wajah belum bisa dipakai: model wajah belum terpasang.");
+        // Tab menandai bahwa ada yang perlu dikerjakan di sana.
+        h.get_by_label("Wajah  •");
+        press(&mut h, "Siapkan");
+        h.get_by_label("Model wajah");
+        h.get_by_label("Unduh model");
+        // Di tab itu sendiri pengantarnya tidak diulang.
+        assert!(h.query_by_label("Siapkan").is_none());
+    }
+
+    #[test]
+    fn the_hint_can_be_put_off_and_stays_off() {
+        let mut h = window(with_face(Status::Ready, face_state(true, false)));
+        learn_face(&mut h);
+        h.get_by_label(
+            "Verifikasi wajah tinggal satu langkah: pernyataan lisensi model belum dicatat.",
+        );
+        press(&mut h, "Nanti");
+        assert!(h.query_by_label("Siapkan").is_none());
+        // Tab tetap bisa dibuka kapan saja.
+        press(&mut h, "Wajah  •");
+        h.get_by_label("Aktifkan verifikasi wajah");
+    }
+
+    #[test]
+    fn downloading_the_models_needs_no_password_and_moves_to_the_next_step() {
+        let fake = with_face(Status::Ready, face_state(false, false));
+        let mut h = window(fake.clone());
+        learn_face(&mut h);
+        press(&mut h, "Wajah  •");
+        h.get_by_label("Belum terpasang. Unduhannya sekitar 39 MB dan diperiksa SHA-256-nya.");
+        press(&mut h, "Unduh model");
+        assert!(!asking(&h));
+        settle_face_job(&mut h);
+        assert_eq!(called(&fake), ["face_download"]);
+        // Sesudah unduhan, keadaan ditanyakan lagi tanpa menunggu sepuluh detik.
+        learn_face(&mut h);
+        for _ in 0..400 {
+            if h.state().face.as_ref().is_some_and(|f| f.models_ready) {
+                break;
+            }
+            h.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        h.run_steps(2);
+        h.get_by_label_contains("Terpasang di /p/models/face");
+    }
+
+    #[test]
+    fn the_statement_needs_the_tick_then_the_password_and_then_restarts_a_running_service() {
+        let fake = with_face(Status::Ready, face_state(true, false));
+        let mut h = window(fake.clone());
+        learn_face(&mut h);
+        press(&mut h, "Wajah  •");
+        h.get_by_label_contains("belum terverifikasi untuk pemakaian komersial");
+        // Tanpa centang tidak bisa; dengan centang pun belum ada yang dicatat sebelum password.
+        assert!(!enabled(&h, "Aktifkan verifikasi wajah"));
+        press(
+            &mut h,
+            "Saya sudah menimbang risiko ini untuk organisasi saya dan menerimanya",
+        );
+        assert!(enabled(&h, "Aktifkan verifikasi wajah"));
+        press(&mut h, "Aktifkan verifikasi wajah");
+        assert!(asking(&h));
+        h.get_by_label("untuk mengaktifkan verifikasi wajah");
+        confirm(&mut h, "tebakan");
+        assert!(
+            called(&fake).is_empty(),
+            "password salah tidak mencatat apa pun"
+        );
+        confirm(&mut h, PASSWORD);
+        // Dicatat dulu, lalu layanan yang sedang berjalan dimulai ulang agar membacanya.
+        assert_eq!(called(&fake), ["face_accept", "stop", "start"]);
+        for _ in 0..400 {
+            h.step();
+            if h.state().face.as_ref().is_some_and(|f| f.ready) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        h.run_steps(2);
+        h.get_by_label("Verifikasi wajah aktif. Aplikasi lain memanggil:");
+        h.get_by_label_contains("/api/v1/face/verify-image");
+        assert!(
+            h.query_by_label("Wajah  •").is_none(),
+            "tanda hilang bila sudah siap"
+        );
+    }
+
+    #[test]
+    fn a_stopped_service_is_not_started_just_because_the_statement_was_recorded() {
+        let fake = with_face(Status::Stopped, face_state(true, false));
+        let mut h = window(fake.clone());
+        learn_face(&mut h);
+        press(&mut h, "Wajah  •");
+        press(
+            &mut h,
+            "Saya sudah menimbang risiko ini untuk organisasi saya dan menerimanya",
+        );
+        press(&mut h, "Aktifkan verifikasi wajah");
+        confirm(&mut h, PASSWORD);
+        assert_eq!(called(&fake), ["face_accept"]);
+    }
+
+    #[test]
+    fn a_switched_off_feature_and_an_unreachable_service_stay_quiet() {
+        let mut off = face_state(false, false);
+        off.enabled = false;
+        let mut h = window(with_face(Status::Ready, off));
+        learn_face(&mut h);
+        assert!(h.query_by_label("Siapkan").is_none());
+        assert!(h.query_by_label("Wajah  •").is_none());
+        press(&mut h, "Wajah");
+        h.get_by_label_contains("FSA_FACE_ENABLED=false");
+        assert!(h.query_by_label("Unduh model").is_none());
+
+        // Layanan tidak bisa ditanya: tidak ada tab, banner, maupun galat yang membingungkan.
+        let h = window(with(Status::Ready));
+        assert!(h.query_by_label("Wajah").is_none() && h.query_by_label("Siapkan").is_none());
     }
 }

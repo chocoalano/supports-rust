@@ -217,7 +217,13 @@ pub fn run(settings: &Settings, base: &Path, config_file: Option<&Path>) -> Repo
     if settings.debug {
         warnings.push("FSA_DEBUG aktif".into());
     }
-    if !settings.listen_addr.ip().is_loopback() {
+    if settings.listen_addr.ip().is_loopback() {
+        warnings.push(format!(
+            "FSA_LISTEN_ADDR {} hanya bisa dihubungi dari komputer ini; komputer lain akan timeout (isi 0.0.0.0:{} agar bisa)",
+            settings.listen_addr,
+            settings.listen_addr.port()
+        ));
+    } else {
         warnings.push("mendengarkan di luar loopback: pastikan TLS dan kontrol akses".into());
     }
 
@@ -316,7 +322,7 @@ impl std::fmt::Display for Report {
             (true, _) => writeln!(f, "[ OK  ] kemiripan wajah")?,
             (false, detail) => writeln!(
                 f,
-                "[BELUM] kemiripan wajah (opsional): {}",
+                "[BELUM] kemiripan wajah (opsional): {} -> `esas-supports face status` menjelaskan langkahnya",
                 detail.as_deref().unwrap_or("belum siap")
             )?,
         }
