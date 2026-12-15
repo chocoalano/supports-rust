@@ -4,7 +4,7 @@ Panduan untuk developer aplikasi lain yang memanggil layanan ESAS Supports: tran
 text-to-speech, chatbot customer service, pelatih karyawan, kemiripan wajah, dan OCR. Semuanya
 berjalan di server sendiri (CPU), tanpa layanan cloud.
 
-Berlaku untuk versi **0.3.1**. Skema yang bisa dibaca mesin tersedia di `GET /openapi.json`, dan
+Berlaku untuk versi **0.3.2**. Skema yang bisa dibaca mesin tersedia di `GET /openapi.json`, dan
 halaman coba-langsung (Swagger) di `/docs/`.
 
 ## Daftar isi
@@ -203,7 +203,7 @@ Semua jalur di bawah relatif terhadap base URL.
 ### `GET /health`
 
 ```json
-{"status": "ok", "version": "0.3.1", "model": "whisper-small-multilingual", "model_loaded": true}
+{"status": "ok", "version": "0.3.2", "model": "whisper-small-multilingual", "model_loaded": true}
 ```
 
 ### `GET /speech/ready`

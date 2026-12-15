@@ -4,7 +4,7 @@ Transkripsi suara, text-to-speech, chatbot customer service, pelatih karyawan, k
 dan OCR lokal (CPU) dengan jendela kontrol, grafik pemakaian CPU/RAM, dan dokumentasi Swagger.
 Start, Stop, dan Restart dilindungi password (minta ke admin).
 
-## Belum dirilis
+## Yang baru di 0.3.2
 
 - **Installer Windows mengunduh semua model yang dibutuhkan** (model bahasa 4b dan model wajah),
   memeriksa SHA-256-nya, dan menolak lanjut memasang bila gagal. `/SKIPMODELS=1` untuk mesin tanpa
